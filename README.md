@@ -231,6 +231,7 @@ This creates `.venv`, installs [PyBoy](https://github.com/Baekalfen/PyBoy), and 
 - check that every template covers codes 32–255
 - check every LEARN page shows all of its text within the screen
 - check the cartridge header, the title screen settings, the sound registers and the colour themes
+- play Type Designer Deluxe (the NES version) headless in jsnes and read its save with `tools/tdpsave.py`
 
 PyBoy runs the ROM as a Game Boy Color, as its header asks. To run every test on the original Game Boy instead:
 
@@ -315,7 +316,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `web/play.html`, `web/js/play.js` | The Play page: full size, controllers, a save file on the computer |
 | `web/js/store.js`, `web/js/gamepad.js` | The save in the browser and in a file; game controllers |
 | `web/vendor/` | binjgb (Game Boy emulator, MIT), jsnes (NES emulator, Apache 2.0) and opentype.js (MIT), with their licences |
-| `nes/` | Super Type Designer, the NES version (working title): so far the feasibility spike, see `nes/README.md` |
+| `nes/` | Type Designer Deluxe, the NES version: the first editor slice, and the spike before it. See `nes/README.md` |
 | `tools/nes_header.py` | Marks a GBDK NES ROM as mapper 2 with battery-backed save RAM |
 | `.github/workflows/website.yml` | Test, build and publish the website to GitHub Pages |
 
@@ -331,7 +332,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | **M5** ✓ | Challenge mode, characters 128–255 (symbols and Latin-1) in the game, templates and exports |
 | **M6** ✓ | Design orders, START FROM, LEARN pages |
 | **M7** ✓ | Real ROM bank switching, sound, title screen, Game Boy Color themes, sound on the website |
-| **Next** | NES version (working title *Super Type Designer*, spike done: see `nes/README.md`); title art and a design pass; later, cartridges and boxes |
+| **Next** | *Type Designer Deluxe*, the NES version (first slice playable: see `nes/README.md`); title art and a design pass; later, cartridges and boxes |
 
 ## Licences
 

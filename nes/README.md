@@ -1,9 +1,24 @@
-# Super Type Designer (NES) — working title
+# Type Designer Deluxe (NES)
 
 The NES version of Type Designer Pocket: a bigger screen (the glyphs down the side, the drawing in the middle)
-and two players. It shares the save format, so the website and `tools/sav2font.py` read its saves unchanged.
+and, coming, two players. It shares the save format, so the website and `tools/sav2font.py` read its saves unchanged.
 
-Status: **feasibility spike done** (`spike/`). Nothing of the game itself yet.
+Status: **first slice playable.** The editor runs (`src/`): the glyph strip down the left side, the canvas in
+the middle, the reference character, width and an actual-size preview on the right. Player 1 draws; leaving a
+glyph or pressing START saves it in the shared format. `tests/test_deluxe.py` plays it headless in jsnes and
+reads the save back with `tools/tdpsave.py`. The feasibility spike that came first is in `spike/`.
+
+| Player 1 | Does |
+| --- | --- |
+| D-pad | Move the cursor (hold to repeat) |
+| A | Paint (toggles; hold and move to keep painting) |
+| B | Erase |
+| SELECT (tap) | Guide on/off |
+| SELECT + a direction | Previous / next glyph (codes 32-126, then 128-255) |
+| START | Save |
+
+**Next slices:** the second player (head-to-head challenge), the menu tools from the Game Boy game (undo,
+copy/paste, flips, width), font slots, the type test, sound, and playing it on the website.
 
 ## What the spike showed
 
@@ -26,8 +41,17 @@ on the NES), and jsnes doesn't run mapper 30 at all. `tools/nes_header.py` re-la
 - Real cartridges, later: a plain UNROM board has no save RAM, so a physical release needs a board with it
   (for example MMC1/SNROM) or UNROM-512 flash saving. Not needed while the game is played in emulators.
 
-**Smaller gaps** in GBDK 4.5's NES library: no `set_1bpp_colors` and no `memcmp` (easy to replace). Its C
-compiler also wants declarations at the top of a block.
+**Smaller gaps** in GBDK 4.5's NES support:
+- no `set_1bpp_colors` and no `memcmp` in the library (easy to replace)
+- `set_bkg_data` takes tiles in the Game Boy's 2bpp layout and converts them, so tile code is the same as the
+  Game Boy game's
+- its C compiler wants declarations at the top of a block
+- it mis-compiles an `x++` inside a call's arguments (`set_bkg_tile_xy(x++, ...)` drew text one column right
+  and dropped the last character): step counters on their own line
+- the NES has 2 KB of work RAM, too little for the Game Boy game's 2 KB working copy of a font, so Deluxe
+  edits the font where it sits in battery RAM and re-seals the slot's checksum when you leave a glyph
+- GBDK queues screen writes and sends a limited amount each frame; the first screen takes about a second
+  (formatting a new save is most of it)
 
 ## Try it
 
@@ -35,9 +59,10 @@ compiler also wants declarations at the top of a block.
 make -C nes
 ```
 
-`build/nes/spike.nes`: the top row shows `A`, then a letter that counts power-ons (A, B, U, blank, A...) from the
+`build/nes/type-designer-deluxe.nes` is the game. `build/nes/spike.nes`, the spike: the top row shows `A`, then a letter that counts power-ons (A, B, U, blank, A...) from the
 battery save, then a bar redrawn every frame. Player 1's Right moves an `A` along row 4; player 2's A button
 shows a `U` on row 6.
 
-On a Miyoo Mini with Onion OS, NES games go in `Roms/FC` (cores: FCEUmm, Nestopia, QuickNES). Start it, quit
-through the menu, start it again: if the second letter moved on, the handheld keeps the save.
+On a Miyoo Mini with Onion OS, NES games go in `Roms/FC` (cores: FCEUmm, Nestopia, QuickNES). For the spike:
+start it, quit through the menu, start it again: if the second letter moved on, the handheld keeps the save.
+The save is a `.srm` like the Game Boy game's, in the same format, so the website opens it too.
