@@ -314,7 +314,9 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `web/` | The website: player, font previews, GB Studio and `.otf` export |
 | `web/play.html`, `web/js/play.js` | The Play page: full size, controllers, a save file on the computer |
 | `web/js/store.js`, `web/js/gamepad.js` | The save in the browser and in a file; game controllers |
-| `web/vendor/` | binjgb (emulator, MIT) and opentype.js (MIT), with their licences |
+| `web/vendor/` | binjgb (Game Boy emulator, MIT), jsnes (NES emulator, Apache 2.0) and opentype.js (MIT), with their licences |
+| `nes/` | Super Type Designer, the NES version (working title): so far the feasibility spike, see `nes/README.md` |
+| `tools/nes_header.py` | Marks a GBDK NES ROM as mapper 2 with battery-backed save RAM |
 | `.github/workflows/website.yml` | Test, build and publish the website to GitHub Pages |
 
 ## Roadmap
@@ -329,7 +331,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | **M5** ✓ | Challenge mode, characters 128–255 (symbols and Latin-1) in the game, templates and exports |
 | **M6** ✓ | Design orders, START FROM, LEARN pages |
 | **M7** ✓ | Real ROM bank switching, sound, title screen, Game Boy Color themes, sound on the website |
-| **Next** | NES version (working title *Super Type Designer*); title art and a design pass; later, cartridges and boxes |
+| **Next** | NES version (working title *Super Type Designer*, spike done: see `nes/README.md`); title art and a design pass; later, cartridges and boxes |
 
 ## Licences
 
