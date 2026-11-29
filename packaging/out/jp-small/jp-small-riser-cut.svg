@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="135.8mm" height="64.5mm" viewBox="0 0 135.8 64.5">
+<rect width="135.8" height="64.5" fill="#ffffff"/>
+<g id="cut"><path d="M0 0L127.8 0L134.83 1.757Q135.8 2 135.8 3L135.8 61.5Q135.8 62.5 134.83 62.743L127.8 64.5L0 64.5Z" fill="none" stroke="#000000" stroke-width="0.25"/></g>
+<g id="score"><line x1="56" y1="0" x2="56" y2="64.5" stroke="#0000ff" stroke-width="0.25" stroke-linecap="butt"/><line x1="63.9" y1="0" x2="63.9" y2="64.5" stroke="#0000ff" stroke-width="0.25" stroke-linecap="butt"/><line x1="119.9" y1="0" x2="119.9" y2="64.5" stroke="#0000ff" stroke-width="0.25" stroke-linecap="butt"/><line x1="127.8" y1="0" x2="127.8" y2="64.5" stroke="#0000ff" stroke-width="0.25" stroke-linecap="butt"/></g>
+</svg>

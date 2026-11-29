@@ -318,6 +318,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `web/vendor/` | binjgb (Game Boy emulator, MIT), jsnes (NES emulator, Apache 2.0) and opentype.js (MIT), with their licences |
 | `nes/` | Type Designer Deluxe, the NES version: the first editor slice, and the spike before it. See `nes/README.md` |
 | `tools/nes_header.py` | Marks a GBDK NES ROM as mapper 2 with battery-backed save RAM |
+| `packaging/` | Box die-lines in four sizes (Pocket, Japanese small and large, Western), printable test boxes. See `packaging/README.md` |
 | `.github/workflows/website.yml` | Test, build and publish the website to GitHub Pages |
 
 ## Roadmap
@@ -332,7 +333,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | **M5** ✓ | Challenge mode, characters 128–255 (symbols and Latin-1) in the game, templates and exports |
 | **M6** ✓ | Design orders, START FROM, LEARN pages |
 | **M7** ✓ | Real ROM bank switching, sound, title screen, Game Boy Color themes, sound on the website |
-| **Next** | *Type Designer Deluxe*, the NES version (first slice playable: see `nes/README.md`); title art and a design pass; later, cartridges and boxes |
+| **Next** | *Type Designer Deluxe*, the NES version (first slice playable: see `nes/README.md`); title art and a design pass; later, cartridges and boxes (die-lines are ready: `packaging/`) |
 
 ## Licences
 

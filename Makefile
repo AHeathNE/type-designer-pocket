@@ -51,7 +51,11 @@ web: $(ROM)
 	cp -r web build/web
 	cp $(ROM) build/web/
 
+# box die-lines and printable boxes (packaging/README.md); needs Inkscape for the PDFs
+boxes:
+	python3 packaging/dieline.py
+
 clean:
 	rm -rf build
 
-.PHONY: all test web clean
+.PHONY: all test web boxes clean
