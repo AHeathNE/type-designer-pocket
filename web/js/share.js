@@ -59,15 +59,31 @@ export function decodeFont(bytes, crc) {
   if (nameLen > 12) throw damaged();
   let name = "";
   for (let i = 0; i < nameLen; i++) name += String.fromCharCode(next());
-  const inked = [];
-  for (let i = 0; i < GLYPHS / 8; i++) inked.push(next());
-  const guide = TEMPLATE_GLYPHS[templateId];   // undefined for "no guide"
+  const bitmap = [];
+  for (let i = 0; i < GLYPHS / 8; i++) bitmap.push(next());
+  const inked = (i) => (bitmap[i >> 3] >> (i & 7)) & 1;
+  // what each inked glyph is compared with: 0 for the font's own guide, or 1 and 3 bits
+  // (0 nothing, 1-3 a guide font by template id + 1; +4 inverted)
+  const own = templateId < TEMPLATE_GLYPHS.length ? templateId + 1 : 0;
+  let acc = 0, bits = 0;
+  const take = (n) => {
+    while (bits < n) {
+      acc = ((acc << 8) | next()) & 0xffff;
+      bits += 8;
+    }
+    bits -= n;
+    return (acc >> bits) & ((1 << n) - 1);
+  };
+  const refs = [];
+  for (let i = 0; i < GLYPHS; i++) if (inked(i)) refs[i] = take(1) ? take(3) : own;
   const glyphs = [];
   for (let i = 0; i < GLYPHS; i++) {
     const g = new Uint8Array(8);
-    if ((inked[i >> 3] >> (i & 7)) & 1) {
+    if (inked(i)) {
+      const base = refs[i] & 3 ? TEMPLATE_GLYPHS[(refs[i] & 3) - 1][i] : null;
+      const inv = refs[i] & 4 ? 0xff : 0;
       const mask = next();
-      for (let r = 0; r < 8; r++) g[r] = ((mask >> r) & 1 ? next() : 0) ^ (guide ? guide[i][r] : 0);
+      for (let r = 0; r < 8; r++) g[r] = ((mask >> r) & 1 ? next() : 0) ^ (base ? base[r] : 0) ^ inv;
     }
     glyphs.push(g);
   }

@@ -6,7 +6,12 @@
 //   template_id, space_width
 //   name length, name (trailing spaces dropped)
 //   28 bytes          bit (i & 7) of byte i >> 3: glyph i has ink
-//   per inked glyph   a row mask (bit r: row r follows), then those rows, XORed with the guide font's rows
+//   per inked glyph, packed MSB first (padded to a byte): what the glyph is compared with, chosen per glyph
+//                     as whichever leaves the fewest rows to send. One bit 0: the font's own guide (or nothing,
+//                     on NO GUIDE), as traced glyphs nearly always are. Otherwise 1 and 3 bits: bits 0-1 are 0
+//                     nothing, 1-3 the guide font with template id 0-2; bit 2 inverted (so a glyph that's the
+//                     opposite of a guide, or mostly ink, is cheap too)
+//   per inked glyph   a row mask (bit r: row r follows), then those rows, XORed with what it's compared with
 //                     (so a glyph traced over its guide costs a byte or two)
 //   n, n x (glyph, width)   the widths that aren't automatic
 // split into parts of PART_DATA bytes, each with a 4-byte header: 1, part << 4 | (count - 1), CRC-16 (hi, lo)
@@ -92,6 +97,44 @@ static uint8_t inked(uint8_t i) {
     return g[0] | g[1] | g[2] | g[3] | g[4] | g[5] | g[6] | g[7];
 }
 
+static uint8_t refs_rows[32];       // glyph i of: nothing, then the three guide fonts
+static uint8_t glyph_ref[GLYPH_COUNT];   // each glyph's reference, chosen on the first pass
+
+static void load_refs(uint8_t i) {
+    memset(refs_rows, 0, 8);
+    template_rows_all(i, refs_rows + 8);
+}
+
+// the font's own guide (NO GUIDE: nothing)
+static uint8_t own_ref(void) {
+    return font.template_id < TEMPLATE_COUNT ? font.template_id + 1 : 0;
+}
+
+// The reference that leaves the fewest rows of glyph i to send (after load_refs(i)). Ties go to the font's own
+// guide (it costs one bit to name), then the first in 0, 4, 1, 5, 2, 6, 3, 7.
+static uint8_t choose_ref(uint8_t i) {
+    uint8_t b, r, x, plain, inv, best, best_cost;
+    const uint8_t *g = font.glyphs[i], *t;
+    best = own_ref();
+    t = refs_rows + best * 8;
+    best_cost = 0;
+    for (r = 0; r < 8; r++)
+        if (g[r] ^ t[r]) best_cost++;
+    for (b = 0; b < 4; b++) {
+        t = refs_rows + b * 8;
+        plain = 0;
+        inv = 0;
+        for (r = 0; r < 8; r++) {
+            x = g[r] ^ t[r];
+            if (x) plain++;
+            if (x != 0xFF) inv++;
+        }
+        if (plain < best_cost) { best_cost = plain; best = b; }
+        if (inv < best_cost) { best_cost = inv; best = b | 4; }
+    }
+    return best;
+}
+
 static uint8_t next_k;
 
 static void checkpoint(uint8_t i) {  // first pass: glyph i (or the widths) starts at pl_pos
@@ -105,7 +148,8 @@ static void checkpoint(uint8_t i) {  // first pass: glyph i (or the widths) star
 // Emit the payload, keeping bytes [from, to) in part[]. The first pass (first = 1) runs it all, setting
 // payload_len and payload_crc; later passes start at part k's checkpoint and stop once they're past `to`.
 static void encode_font(uint16_t from, uint16_t to, uint8_t first, uint8_t k) {
-    uint8_t i, r, len, mask, bits, x[8];
+    uint8_t i, r, len, mask, bits, ref, inv, x[8];
+    uint16_t acc3;
     const uint8_t *t, *g;
     pl_from = from;
     pl_to = to;
@@ -139,6 +183,30 @@ static void encode_font(uint16_t from, uint16_t to, uint8_t first, uint8_t k) {
             if (inked(i * 8 + r)) bits |= bit_of[7 - r];
         emit(bits);
     }
+    acc3 = 0;                        // each inked glyph's reference: 0, or 1 and 3 bits
+    bits = 0;
+    i = 0;
+    do {
+        if (!inked(i)) continue;
+        if (first) {
+            load_refs(i);
+            glyph_ref[i] = choose_ref(i);
+        }
+        ref = glyph_ref[i];
+        if (ref == own_ref()) {
+            acc3 <<= 1;
+            bits++;
+        } else {
+            acc3 = (acc3 << 4) | 8 | ref;
+            bits += 4;
+        }
+        if (bits >= 8) {
+            bits -= 8;
+            emit(acc3 >> bits);
+            acc3 &= (1 << bits) - 1;
+        }
+    } while (++i < GLYPH_COUNT);
+    if (bits) emit(acc3 << (8 - bits));
     i = 0;
 glyphs:
     do {
@@ -146,10 +214,12 @@ glyphs:
         if (!first && pl_pos >= pl_to) return;
         checkpoint(i);
         g = font.glyphs[i];
-        t = font.template_id < TEMPLATE_COUNT ? template_rows(font.template_id, i) : 0;
+        ref = glyph_ref[i];
+        inv = (ref & 4) ? 0xFF : 0;
+        t = (ref & 3) ? template_rows((ref & 3) - 1, i) : refs_rows;   // refs_rows[0-7]: nothing
         mask = 0;
         for (r = 0; r < 8; r++) {
-            x[r] = g[r] ^ (t ? t[r] : 0);
+            x[r] = g[r] ^ t[r] ^ inv;
             if (x[r]) mask |= bit_of[7 - r];
         }
         emit(mask);

@@ -103,13 +103,32 @@ class Share(unittest.TestCase):
         game.gb.screen.image.convert("RGB").resize((480, 432), Image.NEAREST).save(SHOTS / "share-qr.png")
 
     def test_full_font_no_guide(self):
-        """All 223 glyphs with no guide: the biggest kind of font. Parts can be scanned in any order."""
+        """All 223 glyphs, on NO GUIDE: each glyph is still compared with whichever guide font is closest, so
+        Classic 8x8's own shapes cost a byte each. Parts can be scanned in any order."""
         slot = tdpsave.Slot(name="CLASSIC ALL", template_id=0xFF, glyphs=[bytes(g) for g in CLASSIC])
         game = self.boot(slot)
         urls = self.share(game)
-        self.assertEqual(len(urls), 11)   # 1.6 KB
+        self.assertEqual(len(urls), 3)
         random.seed(1)
         random.shuffle(urls)
+        self.assertSameFont(self.decode(urls), slot)
+
+    def test_blackout(self):
+        """Every cell the guide doesn't use, and none that it does: the inverted guide makes it cheap."""
+        glyphs = [bytes(255 ^ b for b in SANS[i]) if 0 < i < 95 else bytes(8) for i in range(tdpsave.GLYPHS)]
+        slot = tdpsave.Slot(name="BLACKOUT", template_id=0, glyphs=glyphs)
+        urls = self.share(self.boot(slot))
+        self.assertEqual(len(urls), 2)
+        self.assertSameFont(self.decode(urls), slot)
+
+    def test_biggest_font(self):
+        """Noise in all 223 glyphs, like nothing: the most codes a font can need, still under the limit of 16."""
+        random.seed(3)
+        glyphs = [bytes(random.randrange(1, 255) for _ in range(8)) if i != 95 else bytes(8)
+                  for i in range(tdpsave.GLYPHS)]
+        slot = tdpsave.Slot(name="NOISE", template_id=0xFF, glyphs=glyphs)
+        urls = self.share(self.boot(slot))
+        self.assertEqual(len(urls), 14)
         self.assertSameFont(self.decode(urls), slot)
 
     def test_other_guide_and_back_to_map(self):

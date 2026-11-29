@@ -36,6 +36,7 @@
 #define TEMPLATE_NONE 0xFF
 #define FONT_BANK 3   // the template fonts (build/gen/fonts.c); read them only through template_rows()
 const uint8_t *template_rows(uint8_t tmpl, uint8_t i);    // a copy of template tmpl's glyph i (8 rows)
+void template_rows_all(uint8_t i, uint8_t *out);          // glyph i of templates 0, 1, 2 into out[24]
 extern const char *const template_names[TEMPLATE_COUNT];   // up to 12 characters
 extern const char *const template_short[TEMPLATE_COUNT];   // up to 5 characters
 const char *template_name(uint8_t id);                     // "NO GUIDE" for TEMPLATE_NONE

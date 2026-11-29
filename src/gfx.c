@@ -18,6 +18,15 @@ const uint8_t *template_rows(uint8_t tmpl, uint8_t i) {
     SWITCH_ROM(was);
     return rows_buf;
 }
+// All three templates' glyph i, one after another (24 bytes), in one bank switch.
+void template_rows_all(uint8_t i, uint8_t *out) {
+    uint8_t was = CURRENT_BANK;
+    SWITCH_ROM(FONT_BANK);
+    memcpy(out, pocket_sans[i], 8);
+    memcpy(out + 8, pocket_serif[i], 8);
+    memcpy(out + 16, classic_8x8[i], 8);
+    SWITCH_ROM(was);
+}
 const char *const template_names[TEMPLATE_COUNT] = {"POCKET SANS", "POCKET SERIF", "CLASSIC 8X8"};
 const char *const template_short[TEMPLATE_COUNT] = {"SANS", "SERIF", "8X8"};
 
