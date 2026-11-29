@@ -75,6 +75,7 @@ Row 2 shows **NEXT:**, the next character you haven't drawn in the design order.
 | ORDER | A cycles the design order. It's kept in the save and used by NEXT, the editor's SELECT + ←/→ and the challenge |
 | RENAME | Name the font (up to 12 characters) on the keyboard: A adds, B deletes, SELECT adds a space, START saves. The name shows on the fonts screen and is the default name when you export |
 | LEARN | The LEARN pages, coming back here |
+| SHARE (QR) | The font as QR codes for a phone's camera (see **SHARE** below). A or Right: next code, Left: previous, B: back |
 | FONTS | Back to the fonts screen |
 
 | Order | Draws first | Why |
@@ -145,6 +146,8 @@ SELECT + ←/→ steps through all 223 characters (127 isn't used), in the desig
 
 If a save fails its checksum, the fonts screen and the map show **SAVE CHECK!**. The game never wipes a save it recognises.
 
+**SHARE (QR).** Gets a font off a real cartridge with nothing plugged in. The game shows the font as a series of QR codes; each is a link to the website's `f/` page, which a phone's camera app opens. The page keeps the codes on the phone until it has them all (in any order), then shows the font with the usual GB Studio and `.otf` exports. Each glyph is sent as its difference from the guide font, so a font traced over its guide is small: 95 letters take 2–3 codes, and a full 223-glyph font drawn with no guide takes 11. The next code appears about a quarter of a second after you press A, because the game works it out while you're scanning the current one. Opening SHARE takes about two seconds. The format is described at the top of `src/share.c`.
+
 **LEARN.** Twenty short pages, each with one or two letters drawn big, the part being explained in dark grey (or a space like a counter in light grey) and guide lines for the baseline, x-height and cap height. Left/Right turns the page; B goes back.
 
 | Pages | Topics |
@@ -175,11 +178,13 @@ Each template is a text file in `fonts/` that you can edit. It's converted to C 
   - **Save file.** **Open save file…** links an existing `.sav` (or a handheld's `.srm`) and restarts the game with it; **New save file…** creates one holding the game in progress. From then on every in-game save is written to that file, and to the browser too. The page remembers the file; after a reload the browser asks for one click to reconnect it. This uses the File System Access API, so it needs Chrome, Edge or another Chromium browser; elsewhere the save stays in the browser and **Download .sav** keeps a copy.
   - **Download .gb** gives you the exact file the page runs, the same one that goes on a handheld or a flash cart.
   - Sound needs one click or key press first (browsers don't count a controller).
+- **Fonts from SHARE (QR)** (`f/`). The page each code opens. It reads the code (`web/js/share.js`), keeps the parts in the phone's local storage until the font is whole, then shows it with the same exports as below. It needs the three guide fonts to rebuild the glyphs, which `tools/font2js.py` writes to `web/js/templates.js`.
 - **Your fonts.** Each slot shows its glyphs, a type-test box and a font name. The fonts come from the running game, refreshed whenever it saves, or from a `.sav` you drop in. Each slot exports as:
   - **GB Studio (.zip)**: the same PNG, JSON and how-to as `tools/sav2font.py`.
   - **.otf**: one pixel is 125 units on a 1000-unit em, with the baseline under row 6. Each character sits at its real Unicode code point, so the symbols at 128–159 come out as ← ♥ ★ and so on. Glyph placement and widths match the GB Studio export. Pixels are traced into merged outlines, and undrawn characters are left out so apps fall back to another font.
 - **Checks.**
   - `tests/test_web.py` runs `web/js/save.js` and `otf.js` under Node and compares every glyph, width, outline area and line break with the Python tools. It also checks the controller mapping (`web/js/gamepad.js`) with a fake controller.
+  - `tests/test_share.py` opens SHARE in the emulator, reads every code off the screen with a QR decoder (zxing-cpp, as a phone would), and checks that the website's decoder rebuilds exactly the font in the save.
   - In a browser, I checked that:
     - the zip's PNG matches `sav2font.py` byte for byte
     - the `.otf` passes the browser's font sanitizer
@@ -247,7 +252,7 @@ Screenshots go to `build/screens/`. Ubuntu needs `python3-venv` installed first.
 | --- | --- |
 | MBC | MBC5 + RAM + battery (type `0x1B`) |
 | Save RAM | 8 KB, one bank |
-| ROM | 64 KB, four banks. Bank 0: main loop, input, save, graphics, sound. Bank 1: editor, map, fonts and new-font screens, credits. Bank 2: challenge, type test, design orders, title. Bank 3: the template fonts and LEARN. See the Makefile for the rules |
+| ROM | 64 KB, four banks. Bank 0: main loop, input, save, graphics, sound. Bank 1: editor, map, fonts and new-font screens, credits. Bank 2: challenge, type test, design orders, title, SHARE. Bank 3: the template fonts and LEARN. See the Makefile for the rules |
 | Hardware | Original Game Boy, Pocket and Color (header `0x80`: Color-compatible) |
 
 The save holds the same header bytes on every machine, so a `.sav` moves between an emulator, a flash cart and the website.
@@ -300,6 +305,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `src/challenge.c` | Challenge setup, countdown and results (the timer runs in the editor) |
 | `src/order.c` | Design orders and the START FROM sources |
 | `src/learn.c` | The LEARN pages: text and diagrams |
+| `src/share.c`, `src/qr_gf.h` | SHARE (QR): the font as QR codes (a QR encoder with its tables, the hot loop in assembly) |
 | `src/save.c` | Battery save: format, slots, checksums, write |
 | `src/gfx.c` | Tiles, text, templates, glyph rendering, width rule, variable-width text and word wrap |
 | `src/input.c` | Joypad read in VBlank: every press is queued in order and handed out one per frame, so taps are never lost, merged or reordered |
@@ -314,6 +320,8 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `tests/` | Headless PyBoy tests, plus a Node check of the website's JavaScript |
 | `web/` | The website: player, font previews, GB Studio and `.otf` export |
 | `web/play.html`, `web/js/play.js` | The Play page: full size, controllers, a save file on the computer |
+| `web/f/`, `web/js/receive.js`, `web/js/share.js` | The page a SHARE code opens, and the decoder |
+| `web/js/fontcard.js`, `web/js/templates.js` | A font's card (glyphs, type test, exports); the guide fonts for the decoder (`tools/font2js.py`) |
 | `web/js/store.js`, `web/js/gamepad.js` | The save in the browser and in a file; game controllers |
 | `web/vendor/` | binjgb (Game Boy emulator, MIT), jsnes (NES emulator, Apache 2.0) and opentype.js (MIT), with their licences |
 | `nes/` | Type Designer Deluxe, the NES version: the first editor slice, and the spike before it. See `nes/README.md` |
@@ -333,6 +341,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | **M5** ✓ | Challenge mode, characters 128–255 (symbols and Latin-1) in the game, templates and exports |
 | **M6** ✓ | Design orders, START FROM, LEARN pages |
 | **M7** ✓ | Real ROM bank switching, sound, title screen, Game Boy Color themes, sound on the website |
+| **Spike** ✓ | SHARE (QR): fonts off a real cartridge through a phone's camera |
 | **Next** | *Type Designer Deluxe*, the NES version (first slice playable: see `nes/README.md`); title art and a design pass; later, cartridges and boxes (die-lines are ready: `packaging/`) |
 
 ## Licences

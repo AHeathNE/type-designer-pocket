@@ -61,6 +61,7 @@ void theme_apply(void);                           // the saved theme's palettes
 void theme_name(uint8_t x, uint8_t y);            // its name, padded to 6
 
 void gfx_init(void);
+void gfx_reload(void);                            // the UI font and canvas tiles again (after SHARE)
 void gfx_clear(void);
 void text(uint8_t x, uint8_t y, const char *s);
 void text_pad(uint8_t x, uint8_t y, const char *s, uint8_t width);  // pads with blanks

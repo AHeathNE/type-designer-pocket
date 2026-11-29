@@ -1,13 +1,11 @@
 import { Pocket, resumeAudio } from "./emulator.js";
 import { storedSram, storeSram } from "./store.js";
 import { Gamepads } from "./gamepad.js";
-import { parseSave, NotASave, drawnCount, drawnExtCount, glyphFor, layout, TEMPLATES, LINE_PX, SAVE_SIZE, GLYPHS, UNUSED, FIRST_CODE } from "./save.js";
-import { gbStudioZip, slug } from "./gbstudio.js";
-import { buildOtf } from "./otf.js";
+import { parseSave, NotASave, SAVE_SIZE } from "./save.js";
+import { SAMPLE, download, newCard, fillCard } from "./fontcard.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const ROM_URL = "type-designer-pocket.gb";
-const SAMPLE = "The quick brown fox jumps over the lazy dog.";
 const KEYS = {
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
   KeyX: "a", KeyZ: "b", Enter: "start", ShiftLeft: "select", ShiftRight: "select", Backspace: "select",
@@ -98,16 +96,6 @@ function flash(el, text) {
   el._t = setTimeout(() => (el.hidden = true), 5000);
 }
 
-function download(blob, filename) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-}
-
 // ---- fonts panel ----
 
 function bindSource() {
@@ -159,92 +147,15 @@ function renderSlots(save, message = "") {
     return;
   }
   save.slots.forEach((slot, i) => {
+    const st = (cardState[i] ||= { name: "", text: SAMPLE });
     let card = list.children[i];
     if (!card) {
-      card = $("#slot-card").content.firstElementChild.cloneNode(true);
+      card = newCard(st);
       list.append(card);
-      bindCard(card, i);
     }
-    card._slot = slot;
-    const st = (cardState[i] ||= { name: "", text: SAMPLE });
-    const fallbackName = slot.name.replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase());
-    $(".slot-title", card).textContent = slot.name || `Font ${i + 1}`;
-    const ext = drawnExtCount(slot);
-    $(".slot-meta", card).textContent =
-      `${drawnCount(slot)}/95 drawn${ext ? ` + ${ext} symbols and accents` : ""} · guide: ` +
-      `${TEMPLATES[slot.templateId] ?? "?"}${i === save.active ? " · last opened" : ""}`;
-    $(".slot-bad", card).hidden = slot.crcOk;
-    $(".name", card).placeholder = fallbackName;
-    $(".name", card).value = st.name;
-    $(".sample", card).value = st.text;
-    drawGrid($(".grid", card), slot);
-    drawText($(".test", card), slot, st.text);
+    fillCard(card, slot, st, { title: `Font ${i + 1}`, note: i === save.active ? " · last opened" : "" });
   });
   while (list.children.length > save.slots.length) list.lastElementChild.remove();
-}
-
-function bindCard(card, i) {
-  const fontName = () => $(".name", card).value.trim() || $(".name", card).placeholder || `Font ${i + 1}`;
-  $(".name", card).addEventListener("input", (e) => (cardState[i].name = e.target.value));
-  $(".sample", card).addEventListener("input", (e) => {
-    cardState[i].text = e.target.value;
-    drawText($(".test", card), card._slot, e.target.value);
-  });
-  $(".export-gbs", card).addEventListener("click", async () => {
-    const name = fontName();
-    download(await gbStudioZip(card._slot, name), `${slug(name)}-gbstudio.zip`);
-  });
-  $(".export-otf", card).addEventListener("click", () => {
-    const name = fontName();
-    download(new Blob([buildOtf(card._slot, name)], { type: "font/otf" }), `${slug(name)}.otf`);
-  });
-}
-
-const colour = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-// glyph grid: all 224 cells in GB Studio's sheet order (codes 32-255, 16 to a row), ink only
-function drawGrid(canvas, slot) {
-  const S = 3, ctx = canvas.getContext("2d");
-  canvas.width = 16 * 10 * S;
-  canvas.height = (GLYPHS / 16) * 10 * S;
-  ctx.fillStyle = colour("--paper");
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const ink = colour("--ink");
-  const empty = colour("--faint");
-  for (let i = 0; i < GLYPHS; i++) {
-    if (i === UNUSED - FIRST_CODE) continue;
-    const ox = ((i % 16) * 10 + 1) * S, oy = (Math.floor(i / 16) * 10 + 1) * S;
-    const g = slot.glyphs[i];
-    if (!g.some((b) => b)) {
-      ctx.fillStyle = empty;
-      ctx.fillRect(ox + 3 * S, oy + 7 * S, 2 * S, S);   // a small dash marks an undrawn character
-      continue;
-    }
-    ctx.fillStyle = ink;
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if ((g[y] >> (7 - x)) & 1) ctx.fillRect(ox + x * S, oy + y * S, S, S);
-  }
-}
-
-// type test: the same layout and widths as the game and the GB Studio export
-function drawText(canvas, slot, text) {
-  const S = 3, LINE_H = 10;
-  const lines = layout(slot, text, LINE_PX, 8);
-  canvas.width = LINE_PX * S;
-  canvas.height = Math.max(1, lines.length) * LINE_H * S;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = colour("--paper");
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = colour("--ink");
-  lines.forEach((line, k) => {
-    let x = 0;
-    for (const ch of line) {
-      const { ink, width } = glyphFor(slot, ch);
-      for (let y = 0; y < 8; y++)
-        for (let dx = 0; dx < 8; dx++)
-          if (ink[y][dx] && x + dx < LINE_PX) ctx.fillRect((x + dx) * S, (k * LINE_H + 1 + y) * S, S, S);
-      x += width;
-    }
-  });
 }
 
 // ---- go ----

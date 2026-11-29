@@ -217,3 +217,15 @@ body.play { min-height: 100vh; }
 .status { margin: 0 0 10px; font-size: 14px; }
 .status.warn { color: var(--warn); }
 .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+
+/* ---- the SHARE (QR) page ---- */
+.share-status { font-size: 20px; margin: 16px 0 8px; }
+.parts { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0 0 12px; }
+.parts li {
+  width: 34px; height: 34px; display: grid; place-items: center; border-radius: 6px;
+  border: 1px dashed var(--faint); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.parts li.got { border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); }
+.msg.warn { color: var(--warn); }
+#how { margin-top: 32px; }
+#how h2 { font-size: 17px; color: var(--ink); }

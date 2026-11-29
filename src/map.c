@@ -21,13 +21,13 @@
 #define REF_TILE 100
 #define NEXT_TILE 101
 #define MENU_X 4
-#define MENU_Y 9
+#define MENU_Y 8
 #define MENU_W 16
-enum { MI_TEST, MI_CHALLENGE, MI_NEXT, MI_ORDER, MI_RENAME, MI_LEARN, MI_FONTS, MAP_MENU_COUNT };
+enum { MI_TEST, MI_CHALLENGE, MI_NEXT, MI_ORDER, MI_RENAME, MI_LEARN, MI_SHARE, MI_FONTS, MAP_MENU_COUNT };
 static const char *const menu_labels[MAP_MENU_COUNT] = {"TYPE TEST", "CHALLENGE", "NEXT GLYPH", "ORDER",
-                                                        "RENAME", "LEARN", "FONTS"};
+                                                        "RENAME", "LEARN", "SHARE (QR)", "FONTS"};
 static const uint8_t menu_targets[MAP_MENU_COUNT] = {SCR_TYPETEST, SCR_CHALLENGE, SCR_STAY, SCR_STAY,
-                                                     SCR_RENAME, SCR_LEARN, SCR_SLOTS};
+                                                     SCR_RENAME, SCR_LEARN, SCR_SHARE, SCR_SLOTS};
 
 static uint8_t page, menu_open, menu_sel;
 

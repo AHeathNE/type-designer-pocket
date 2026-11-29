@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Font from a Game Boy</title>
+  <meta name="description" content="A font sent from Type Designer Pocket with SHARE (QR): collect its codes, then export it for GB Studio or as an .otf.">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Font from a Game Boy</h1>
+    <p>Sent from <a href="../">Type Designer Pocket</a> with SHARE (QR).</p>
+  </header>
+
+  <main>
+    <section id="progress" aria-live="polite">
+      <p id="share-status" class="share-status">Looking at the code…</p>
+      <ol id="parts" class="parts" aria-label="Codes received"></ol>
+      <p id="share-next" class="note" hidden>On the Game Boy, press <kbd>A</kbd> for the next code and scan it with your camera. Codes can come in any order.</p>
+      <p id="share-msg" class="msg warn" hidden></p>
+    </section>
+
+    <section id="font" hidden>
+      <div id="slots"></div>
+      <div class="row">
+        <button id="btn-again" class="btn">Receive another font</button>
+      </div>
+    </section>
+
+    <section id="how" class="note">
+      <h2>How it works</h2>
+      <p>On the game's character map, press <kbd>START</kbd> and choose <strong>SHARE (QR)</strong>. Point your phone's camera at each code in turn. Each one opens this page, which keeps the parts on this phone until it has them all.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p><a href="../">Type Designer Pocket</a> by AHeathNE · <a href="https://github.com/AHeathNE/type-designer-pocket">Source on GitHub</a></p>
+  </footer>
+
+  <template id="slot-card">
+    <article class="slot">
+      <header>
+        <h3 class="slot-title"></h3>
+        <p class="slot-meta"></p>
+        <p class="slot-bad" hidden>This font failed its checksum, so check it before you use it.</p>
+      </header>
+      <canvas class="grid" aria-label="All 223 characters"></canvas>
+      <label class="field">Type test
+        <input class="sample" type="text" maxlength="200" spellcheck="false">
+      </label>
+      <canvas class="test" aria-label="Type test"></canvas>
+      <div class="export">
+        <label class="field">Font name
+          <input class="name" type="text" maxlength="40" spellcheck="false">
+        </label>
+        <button class="btn primary export-gbs">GB Studio (.zip)</button>
+        <button class="btn export-otf">.otf</button>
+      </div>
+    </article>
+  </template>
+
+  <script src="../vendor/opentype.min.js"></script>
+  <script type="module" src="../js/receive.js"></script>
+</body>
+</html>

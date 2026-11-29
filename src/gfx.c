@@ -148,17 +148,21 @@ void theme_name(uint8_t x, uint8_t y) {
 }
 
 void gfx_init(void) {
-    uint8_t was = CURRENT_BANK;
     is_color = (_cpu == CGB_TYPE);
     BGP_REG = 0xE4;                 // 0 white, 1 light, 2 dark, 3 black
     OBP0_REG = 0xE0;                // sprites: 1 white, 2 dark, 3 black
+    gfx_reload();
+    make_sprite_tiles();
+    SPRITES_8x8;
+}
+
+void gfx_reload(void) {
+    uint8_t was = CURRENT_BANK;
     set_1bpp_colors(3, 0);
     SWITCH_ROM(FONT_BANK);
     set_bkg_1bpp_data(TILE_UI(32), BASIC_COUNT, (const uint8_t *)pocket_sans);
     SWITCH_ROM(was);
     make_canvas_tiles();
-    make_sprite_tiles();
-    SPRITES_8x8;
 }
 
 void gfx_clear(void) {
