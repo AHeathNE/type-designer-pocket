@@ -146,6 +146,34 @@ class Share(unittest.TestCase):
         self.assertEqual(game.screen(), before)
         game.open_editor()                       # the editor's tiles are back too
 
+    def test_busy_dots(self):
+        """Dots blink under MAKING QR CODES, and in the side panel while the next code is worked out."""
+        slot = tdpsave.Slot(name="DOTS", template_id=0xFF, glyphs=[bytes(g) for g in CLASSIC])
+        game = self.boot(slot)
+        game.press("start")
+        for _ in range(MENU_SHARE):
+            game.press("down")
+        game.gb.button_press("a")
+        game.tick(2)
+        game.gb.button_release("a")
+        seen = set()
+        for _ in range(240):
+            game.tick()
+            if game.text(8).strip() == "MAKING QR CODES":
+                seen.add(game.text(10).strip())
+        self.assertEqual(seen, {"", ".", "..", "..."})
+        game.settle()
+        blank = {game.tile(x, 7) for x in (17, 18, 19)}
+        self.assertEqual(len(blank), 1)              # the panel's dots are off once the next code is ready
+        game.press("left")                           # the code before: worked out now, with the dots
+        panel = set()
+        for _ in range(60):
+            game.tick()
+            panel.add(tuple(game.tile(x, 7) for x in (17, 18, 19)))
+        self.assertGreater(len(panel), 1)
+        game.settle()
+        self.assertEqual({game.tile(x, 7) for x in (17, 18, 19)}, blank)   # blank again
+
     def test_templates_js_up_to_date(self):
         self.assertEqual((ROOT / "web" / "js" / "templates.js").read_text(), font2js.render(),
                          "run: python3 tools/font2js.py web/js/templates.js")

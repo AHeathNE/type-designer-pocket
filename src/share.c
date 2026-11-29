@@ -600,7 +600,7 @@ static void upload(void) {
     }
 }
 
-static const char labels[] = "0123456789/<>ABX:";
+static const char labels[] = "0123456789/<>ABX:.";
 
 static uint8_t label_tile(char c) {
     uint8_t i;
@@ -625,12 +625,19 @@ static void make_label_tiles(void) {
     }
 }
 
+#define BUSY_X 17
+#define BUSY_Y 7
+
+static void make_part(uint8_t k) {   // with the dots blinking in the side panel
+    busy_start(BUSY_X, BUSY_Y, label_tile('.'), TILE_WHITE);
+    build_part(k);
+    make_qr();
+    busy_stop();
+}
+
 static void show_part(void) {
     char buf[4], *p;
-    if (ready_part != part_no) {
-        build_part(part_no);
-        make_qr();
-    }
+    if (ready_part != part_no) make_part(part_no);
     DISPLAY_OFF;
     upload();
     p = num_cat(buf, part_no + 1);
@@ -646,8 +653,7 @@ static void show_part(void) {
     ready_part = 0xFF;
     if (part_count > 1) {
         ready_part = part_no + 1 < part_count ? part_no + 1 : 0;
-        build_part(ready_part);
-        make_qr();
+        make_part(ready_part);
     }
 }
 
@@ -655,7 +661,8 @@ void share_enter(void) BANKED {
     static const palette_color_t bw[4] = {RGB8(255, 255, 255), RGB8(170, 170, 170), RGB8(85, 85, 85), RGB8(0, 0, 0)};
     uint8_t x, y, k = 0;
     gfx_clear();
-    text(2, 8, "MAKING QR CODES");             // about two seconds
+    text(2, 8, "MAKING QR CODES");             // about three seconds
+    busy_start(8, 10, TILE_UI('.'), TILE_BLANK);
     make_divisor();
     make_func();
     make_prefix();
@@ -665,7 +672,8 @@ void share_enter(void) BANKED {
     encode_font(0, 0, 1, 0);
     part_count = (payload_len + PART_DATA - 1) / PART_DATA;
     if (part_count > MAX_PARTS) {              // only if nearly every glyph is unlike its guide AND has a
-        text_pad(2, 8, "TOO BIG TO SHARE", 16);  // width set by hand
+        busy_stop();                           // width set by hand
+        text_pad(2, 8, "TOO BIG TO SHARE", 16);
         text(2, 10, "B:BACK");
         part_count = 0;
         return;
@@ -674,6 +682,7 @@ void share_enter(void) BANKED {
     build_part(0);
     make_qr();
     ready_part = 0;
+    busy_stop();
     DISPLAY_OFF;
     if (is_color) set_bkg_palette(0, 1, bw);   // dark on light whatever the theme, so phones can read it
     make_label_tiles();

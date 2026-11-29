@@ -80,6 +80,8 @@ const uint8_t *guide_rows(uint8_t i);             // template rows for glyph i, 
 uint8_t glyph_width(uint8_t i);                   // the width GB Studio will use (same rule as the exporter)
 uint8_t glyph_ink_left(uint8_t i);                // first column with ink (1 if blank)
 void hide_sprites(void);                          // all 40
+void busy_start(uint8_t x, uint8_t y, uint8_t dot, uint8_t blank);   // blinking dots at (x, y), 3 wide,
+void busy_stop(void);                                                // until busy_stop (which blanks them)
 
 // Text in the font being made, exactly as GB Studio will set it (same rules as tools/sav2font.py):
 // variable width, ink moved to start at column 1, letters drawn in one case used for both.

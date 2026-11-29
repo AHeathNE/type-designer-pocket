@@ -180,6 +180,41 @@ void gfx_clear(void) {
     hide_sprites();
 }
 
+// ---- busy dots: ".", "..", "..." blinking while the game is busy for a second or more ----
+// They run from the VBlank interrupt, so they keep going while the main loop is stuck in a long job. The
+// handler lives here in bank 0: the job may switch any bank in. It writes the tile map directly: an
+// interrupt at the start of VBlank has the time, and the job doesn't touch video memory until busy_stop().
+static uint8_t busy_on, busy_frames, busy_x, busy_y, busy_dot, busy_blank;
+
+static void busy_isr(void) {
+    uint8_t *map;
+    if (!busy_on) return;
+    if (++busy_frames == 60) busy_frames = 0;
+    map = (uint8_t *)0x9800 + busy_y * 32 + busy_x;   // 0-3 dots, a step every quarter second
+    map[0] = busy_frames >= 15 ? busy_dot : busy_blank;
+    map[1] = busy_frames >= 30 ? busy_dot : busy_blank;
+    map[2] = busy_frames >= 45 ? busy_dot : busy_blank;
+}
+
+void busy_start(uint8_t x, uint8_t y, uint8_t dot, uint8_t blank) {
+    static uint8_t added;
+    busy_x = x;
+    busy_y = y;
+    busy_dot = dot;
+    busy_blank = blank;
+    busy_frames = 0;
+    if (!added) {
+        added = 1;
+        CRITICAL { add_VBL(busy_isr); }
+    }
+    busy_on = 1;
+}
+
+void busy_stop(void) {
+    busy_on = 0;
+    fill_bkg_rect(busy_x, busy_y, 3, 1, busy_blank);
+}
+
 void hide_sprites(void) {
     uint8_t i;
     for (i = 0; i < 40; i++) move_sprite(i, 0, 0);
