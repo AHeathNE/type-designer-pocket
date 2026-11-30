@@ -58,7 +58,7 @@ class Deluxe(unittest.TestCase):
         self.assertEqual(fonts["slot1"].split(), [">", "FONT", "1", "0/95"])
         self.assertEqual(fonts["guide1"].strip(), "POCKET SANS")
         self.assertEqual(fonts["slot2"].split(), ["FONT", "2", "0/95"])
-        self.assertEqual([h.strip() for h in fonts["hints"]], ["A:OPEN  START:NEW FONT", "B:TITLE"])
+        self.assertEqual([h.strip() for h in fonts["hints"]], ["A:OPEN  START:NEW FONT", "B:TITLE SELECT:2 PLAYERS"])
         self.assertEqual((fonts["az"], fonts["name"]), (INK_PAL, ACCENT))   # each font's A-Z in its ink colours
         later = self.out["fonts2"]   # after drawing A, B and C and switching the guide
         self.assertEqual(later["slot1"].split(), [">", "FONT", "1", "3/95"])
@@ -75,7 +75,7 @@ class Deluxe(unittest.TestCase):
         # a font is there now, so it asks before starting again: Pocket Sans inks 221 of the 223 characters
         self.assertEqual(self.out["confirm"], "ERASE 221? A:YES B:NO")
         self.assertEqual(self.out["unconfirmed"], "A:CREATE  B:CANCEL")
-        self.assertEqual(self.out["backToFonts"].strip(), "B:TITLE")
+        self.assertEqual(self.out["backToFonts"].strip(), "B:TITLE SELECT:2 PLAYERS")
 
     # ---- editor ----
 
@@ -197,6 +197,112 @@ class Deluxe(unittest.TestCase):
         self.assertEqual(save.slots[2].name, "FONT 3")
         self.assertEqual(len(SANS), 224)   # (the same templates as the Game Boy game)
 
+    # ---- two players ----
+
+    def test_two_players_screen(self):
+        rows = [r.strip() for r in self.out["two"]["rows"]]
+        self.assertEqual(rows, ["2 PLAYERS", "> MODE      < SIDE BY SIDE >", "YOUR OWN FONTS, NO CLOCK",
+                                "P1 FONT   < FONT 1       >", "P2 FONT   < FONT 2       >", "LETTERS     -",
+                                "ROUNDS      -", "TIME        -", "UP/DOWN:CHOOSE  <>:CHANGE", "A:PLAY  B:BACK"])
+        settings = [r.strip() for r in self.out["headSettings"]]
+        self.assertEqual(settings, ["MODE      < HEAD TO HEAD >", "SAME LETTER, BEAT THE CLOCK",
+                                    "LETTERS   < A-Z          >", "ROUNDS    < 5            >",
+                                    "> TIME      < 5S           >"])
+        relay = [r.strip() for r in self.out["relaySettings"]]
+        self.assertEqual(relay, ["> MODE      < RELAY        >", "ONE FONT, TAKE TURNS", "P2 FONT     -"])
+
+    def test_side_by_side(self):
+        side = self.out["side"]
+        self.assertEqual(side["title"].strip(), "SIDE BY SIDE")
+        self.assertEqual(side["names"].split(), ["P1", "FONT", "1", "P2", "FONT", "2"])
+        self.assertEqual(side["glyphs"].split(), ["A", "#65", "A", "#65"])
+        self.assertEqual([h.strip() for h in side["hints"]], ["A:INK B:RUB SEL:GUIDE", "SEL<>:GLYPH SEL+B:UNDO",
+                                                              "P1 START:BACK"])
+        self.assertEqual(side["canvases"], [INK_PAL, INK_PAL])
+        self.assertTrue(all(y < 239 for y in side["cursors"]))   # both cursors showing
+        drawn = self.out["sideDrawn"]
+        self.assertEqual(drawn["glyphs"].split(), ["A", "#65", "B", "#66"])   # each side picks its own glyph
+        self.assertEqual((drawn["p1"], drawn["p2"]), ([INK], [INK]))
+        self.assertEqual(self.out["sideUndo"], OFF)
+        self.assertEqual(self.out["sideBack"].strip(), "2 PLAYERS")
+
+    def test_head_to_head(self):
+        self.assertEqual(self.out["countdown"].strip(), "3")
+        first = self.out["head1"]
+        self.assertEqual(first["round"], "1/5")
+        self.assertEqual(first["status"].split(), ["*0", "*0"])
+        self.assertTrue(all(y < 239 for y in first["cursors"]))
+        self.assertEqual(first["blank"], OFF)   # starts blank, guide off
+        self.assertEqual(first["bar"], 108)     # the clock bar starts full (TILE_BAR + 8)
+        self.assertEqual(self.out["head1Empty"], "DRAW SOMETHING FIRST")
+        second = self.out["head2"]
+        self.assertEqual((second["round"], second["status"].split()), ("2/5", ["*1", "*0"]))   # P1 was first
+        self.assertEqual(self.out["head3"]["round"], "3/5")   # the clock ran out on round 2
+        results = self.out["headResults"]
+        self.assertEqual([r.strip() for r in results["rows"][:3]], ["HEAD TO HEAD", "P1 *1    P2 *0", "P1 WINS!"])
+        self.assertEqual(results["glyphs"], INK_PAL)
+        self.assertEqual(results["hint"].strip(), "A:PLAY AGAIN  B:DONE")
+        again = self.out["again"]   # PLAY AGAIN: a new game, scores back to nothing
+        self.assertEqual((again["round"], again["countdown"], again["status"].split()), ("1/5", "3", ["*0", "*0"]))
+
+    def test_head_to_head_save(self):
+        # stopped in round 3: three letters, shuffled; what has ink is in each player's own font
+        row = self.out["headResults"]["rows"][3]
+        letters = [row[1], row[9], row[17]]
+        self.assertTrue(all(ch.isupper() for ch in letters))
+        self.assertEqual(len(set(letters)), 3)
+        save = tdpsave.parse(base64.b64decode(self.out["twoSram"]))
+        p1, p2 = save.slots[0], save.slots[1]
+        first, second, third = (glyph_index(ch) for ch in letters)
+        # (the letters are shuffled, from when A was pressed; this run's are O, J, F. A and B are drawn in the
+        # other modes too, so they'd hold other drawings)
+        if not set(letters) & {"A", "B"}:
+            self.assertEqual(list(p1.glyphs[first]), rows((1, 1)))    # round 1: both drew
+            self.assertEqual(list(p2.glyphs[first]), rows((1, 1)))
+            self.assertEqual(list(p1.glyphs[second]), rows((1, 1)))   # round 2: only P1, then the clock ran out
+            self.assertFalse(p2.has_ink(second))
+            self.assertFalse(p1.has_ink(third))                       # stopped in round 3 before drawing
+
+    def test_relay(self):
+        first = self.out["relay1"]
+        self.assertEqual(first["status"].strip(), "YOUR GO")
+        self.assertLess(first["cursors"][0], 239)
+        self.assertGreaterEqual(first["cursors"][1], 239)   # P2 waits: no cursor
+        self.assertEqual(self.out["relay1P2"], OFF)          # and their buttons do nothing
+        second = self.out["relay2"]
+        self.assertEqual(second["glyphs"].split(), ["A", "#65", "B", "#66"])   # P1 shows the A just drawn
+        self.assertEqual(second["status"].strip(), "YOUR GO")
+        self.assertGreaterEqual(second["cursors"][0], 239)
+        self.assertLess(second["cursors"][1], 239)
+        self.assertEqual(second["waiting"], INK)
+        self.assertEqual(self.out["relay3"].split(), ["C", "#67", "B", "#66"])
+        self.assertEqual([r.strip() for r in self.out["relayResults"]],
+                         ["RELAY", "ONE FONT BY TWO", "A·1     B·2     C·1"])   # the glyph, then who drew it
+
+    def test_together(self):
+        together = self.out["together"]
+        self.assertTrue(together["header"].endswith("A #65"))
+        self.assertLess(together["p2"], 239)                  # P2's cursor is up from the start
+        self.assertEqual(self.out["togetherCells"], [INK, INK])
+        self.assertEqual(self.out["p2Leaves"], {"msg": "PLAYER 2 LEAVES", "sprite": 240})
+        self.assertEqual(self.out["p2Joins"]["msg"], "PLAYER 2 JOINS")
+        self.assertLess(self.out["p2Joins"]["sprite"], 239)
+        self.assertEqual(self.out["p2Undo"], {"cell": OFF, "kept": INK, "msg": "UNDONE"})
+
+    def test_two_player_save(self):
+        save = tdpsave.parse(base64.b64decode(self.out["twoSram"]))
+        self.assertTrue(save.header_ok)
+        self.assertTrue(all(s.crc_ok for s in save.slots))   # both players' fonts re-sealed
+        p1, p2 = save.slots[0], save.slots[1]
+        # FONT 1: SIDE BY SIDE's A (1,1), RELAY's B by P2 (1,2), and TOGETHER's (4,6) and (1,2) on A
+        self.assertEqual(list(p1.glyphs[glyph_index("A")]), rows((1, 1), (1, 2), (4, 6)))
+        self.assertEqual(list(p1.glyphs[glyph_index("B")]), rows((1, 2)))
+        self.assertFalse(p1.has_ink(glyph_index("C")))      # RELAY stopped before C was drawn
+        # FONT 2: P2's side of SIDE BY SIDE
+        self.assertEqual(list(p2.glyphs[glyph_index("A")]), rows((2, 1)))
+        self.assertEqual(list(p2.glyphs[glyph_index("B")]), rows((2, 1)))
+        self.assertFalse(any(save.slots[2].has_ink(i) for i in range(tdpsave.GLYPHS)))
+
     def test_rom_fits(self):
         # nes_header.py refuses a ROM whose code ran past its bank (the linker doesn't)
         import nes_header
@@ -204,6 +310,10 @@ class Deluxe(unittest.TestCase):
         too_full = ("_CODE                  0000C000    0000366E =       13934. bytes (REL,CON)\n"
                     "_HOME                  0000F66E    00000BD8 =        3032. bytes (REL,CON)\n")
         self.assertEqual(nes_header.check_map(too_full), ["_HOME ends at $10246, past $FFFA: 588 bytes too many"])
+        banked = "_CODE_1                00018000    00004100 =       16640. bytes (REL,CON)\n"
+        self.assertEqual(nes_header.check_map(banked), ["_CODE_1 ends at bank 1 $C100, past $C000: 256 bytes too many"])
+        ram = "_BSS                   0000031B    00000587 =        1415. bytes (REL,CON)\n"   # D3 before the fix
+        self.assertEqual(nes_header.check_map(ram), ["_BSS ends at $08A2, past $0800: 162 bytes too many"])
 
 
 if __name__ == "__main__":

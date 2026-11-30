@@ -82,11 +82,18 @@ void screen_colors(const char *const *rows) {
     set_bkg_attributes_nes16x16(0, 0, 16, 15, table);
 }
 
+// The template fonts are in switchable bank 0 (FONT_BANK), and code in other banks can't see them while its
+// own bank is mapped in. So this (in the fixed bank) maps bank 0 in, copies the glyph out and maps the
+// caller's bank back. The rows are valid until the next call.
+static uint8_t trow[8];
+
 const uint8_t *template_rows(uint8_t tmpl, uint8_t i) {
-    if (tmpl == 0) return pocket_sans[i];
-    if (tmpl == 1) return pocket_serif[i];
-    if (tmpl == 2) return classic_8x8[i];
-    return 0;
+    uint8_t bank = CURRENT_BANK;
+    if (tmpl >= TEMPLATE_COUNT) return 0;
+    SWITCH_ROM(FONT_BANK);
+    memcpy(trow, tmpl == 0 ? pocket_sans[i] : tmpl == 1 ? pocket_serif[i] : classic_8x8[i], 8);
+    SWITCH_ROM(bank);
+    return trow;
 }
 
 // (the Game Boy game's names, src/gfx.c)
@@ -186,13 +193,19 @@ static void make_tiles(void) {
     memset(t, 0, sizeof t);   // width mode: a 2-pixel line, one per glyph row, so they read as dashes
     for (x = 0; x < 8; x++) { px(t, 0, x, 3); px(t, 1, x, 3); }
     set_sprite_data(SPR_MARK, 1, t);
+    memset(t, 0, sizeof t);   // the split screen's cursor: an outline (colour 3) and an inner line (colour 1)
+    for (x = 0; x < 8; x++) { px(t, x, 0, 3); px(t, x, 7, 3); px(t, 0, x, 3); px(t, 7, x, 3); }
+    for (x = 1; x < 7; x++) { px(t, x, 1, 1); px(t, x, 6, 1); px(t, 1, x, 1); px(t, 6, x, 1); }
+    set_sprite_data(SPR_BOX, 1, t);
 }
 
 void ui_init(void) {
     uint8_t t[16], i, r;
+    const uint8_t *g;
     theme_apply();
     for (i = 0; i < 95; i++) {   // the UI font: ink in colour 3
-        for (r = 0; r < 8; r++) t[r * 2] = t[r * 2 + 1] = pocket_sans[i][r];
+        g = template_rows(0, i);
+        for (r = 0; r < 8; r++) t[r * 2] = t[r * 2 + 1] = g[r];
         set_bkg_data(TILE_UI(32 + i), 1, t);
     }
     make_tiles();
@@ -200,7 +213,7 @@ void ui_init(void) {
 
 uint8_t ref_tile(uint8_t i, uint8_t spare) {
     if (i < BASIC_COUNT) return TILE_UI(FIRST_CODE + i);
-    tile_from(spare, pocket_sans[i], 0);
+    tile_from(spare, template_rows(0, i), 0);
     return spare;
 }
 

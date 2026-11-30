@@ -6,10 +6,11 @@
 // or a tool is done.
 //
 // Re-sealing a slot means a checksum over its 2060 bytes, about 5 frames of the NES's time, and the buttons
-// wait for it. So the active slot is re-sealed a piece at a time instead: nsave_seal() starts it and
-// nsave_tick(), once a frame, does SEAL_STEP bytes (about 17 frames for the lot). Anything that reads a
-// slot's checksum or changes the active slot finishes it first (nsave_flush). If the power goes in between,
-// the data is all there and the slot shows SAVE CHECK! until it's next changed.
+// wait for it. So slots are re-sealed a piece at a time instead: nsave_seal_slot() starts one (two players
+// can each have one going) and nsave_tick(), once a frame, does SEAL_STEP bytes of the first (about 17
+// frames for a slot). Anything that reads a slot's checksum or changes the active slot finishes them first
+// (nsave_flush). If the power goes in between, the data is all there and the slot shows SAVE CHECK! until it's
+// next changed.
 #include <string.h>
 #include "deluxe.h"
 
@@ -19,8 +20,9 @@
 #define SEAL_STEP 128
 
 uint8_t nsave_status;
-static uint8_t sealing, seal_hi, seal_lo;
-static uint16_t seal_pos;
+static uint8_t sealing;   // bit i: slot i is being re-sealed
+static uint8_t seal_hi[SLOT_COUNT], seal_lo[SLOT_COUNT];
+static uint16_t seal_pos[SLOT_COUNT];
 static SaveHeader *const header = (SaveHeader *)0x6000;
 
 // CRC-16/CCITT-FALSE, table driven; the table lives in ROM (generated, like src/save.c's at boot)
@@ -103,24 +105,29 @@ uint8_t slot_has_ink(uint8_t i) {
 }
 
 void nsave_tick(void) {
-    uint8_t hi = seal_hi, lo = seal_lo, idx, i, n;
+    uint8_t k, hi, lo, idx, i, n;
+    uint16_t pos;
     const uint8_t *p;
     FontSlot *s;
     if (!sealing) return;
-    s = active_slot();
-    p = (const uint8_t *)s + seal_pos;
-    n = sizeof(FontSlot) - 2 - seal_pos > SEAL_STEP ? SEAL_STEP : (uint8_t)(sizeof(FontSlot) - 2 - seal_pos);
+    for (k = 0; !(sealing & (1 << k)); k++) {}
+    hi = seal_hi[k];
+    lo = seal_lo[k];
+    pos = seal_pos[k];
+    s = nsave_slot(k);
+    p = (const uint8_t *)s + pos;
+    n = sizeof(FontSlot) - 2 - pos > SEAL_STEP ? SEAL_STEP : (uint8_t)(sizeof(FontSlot) - 2 - pos);
     for (i = 0; i < n; i++) {
         idx = hi ^ p[i];
         hi = lo ^ crc_hi[idx];
         lo = crc_lo[idx];
     }
-    seal_hi = hi;
-    seal_lo = lo;
-    seal_pos += n;
-    if (seal_pos == sizeof(FontSlot) - 2) {
+    seal_hi[k] = hi;
+    seal_lo[k] = lo;
+    seal_pos[k] = pos + n;
+    if (pos + n == sizeof(FontSlot) - 2) {
         s->crc = ((uint16_t)hi << 8) | lo;
-        sealing = 0;
+        sealing &= ~(1 << k);
     }
 }
 
@@ -160,10 +167,14 @@ static void seal(FontSlot *s) {
     s->crc = slot_crc((const uint8_t *)s, sizeof(FontSlot) - 2);
 }
 
-void nsave_seal(void) {   // (start again from the top if one was under way: the slot changed)
-    sealing = 1;
-    seal_pos = 0;
-    seal_hi = seal_lo = 0xFF;
+void nsave_seal_slot(uint8_t i) {   // (start again from the top if one was under way: the slot changed)
+    sealing |= 1 << i;
+    seal_pos[i] = 0;
+    seal_hi[i] = seal_lo[i] = 0xFF;
+}
+
+void nsave_seal(void) {
+    nsave_seal_slot(nsave_active());
 }
 
 void nsave_select(uint8_t i) {
@@ -217,7 +228,7 @@ void nsave_reset(uint8_t tmpl, uint8_t copy) {
     FontSlot *s = nsave_slot(i);
     char name[12];
     const uint8_t *rows;
-    sealing = 0;   // (sealed in full below)
+    sealing &= ~(1 << i);   // (sealed in full below)
     memcpy(name, s->name, 12);
     blank(i);
     memcpy(s->name, name, 12);
@@ -232,10 +243,14 @@ void nsave_reset(uint8_t tmpl, uint8_t copy) {
     nsave_status = SAVE_OK;
 }
 
-void commit_glyph(uint8_t i, const uint8_t *rows) {
-    FontSlot *s = active_slot();
+void commit_glyph_to(uint8_t slot, uint8_t i, const uint8_t *rows) {
+    FontSlot *s = nsave_slot(slot);
     memcpy(s->glyphs[i], rows, 8);
     if (rows_ink(rows)) s->used[i >> 3] |= 1 << (i & 7);
     else s->used[i >> 3] &= ~(1 << (i & 7));
-    nsave_seal();
+    nsave_seal_slot(slot);
+}
+
+void commit_glyph(uint8_t i, const uint8_t *rows) {
+    commit_glyph_to(nsave_active(), i, rows);
 }

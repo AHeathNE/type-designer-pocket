@@ -1,4 +1,4 @@
-#pragma bank 0   // switchable bank 0, mapped in for good by main() (see the Makefile)
+#pragma bank 0   // a switchable bank: its screen functions are BANKED (see the Makefile)
 // Type Designer Deluxe (NES): the editor. The glyphs down the side, the drawing in the middle, the tools on
 // the right.
 //
@@ -17,7 +17,12 @@
 //  on/off · SELECT + a direction: previous/next glyph · SELECT + B undo · SELECT + A next colour theme ·
 //  START menu: undo, copy, paste, flip, nudge, width, clear, start from, guide font, back to the fonts
 //
-//  Every change is written to the battery save when the stroke ends (A and B both up) or the tool is done.
+//  Player 2 (TOGETHER, or START on pad 2 at any time): their own cursor in their own colour on the same
+//  canvas · D-pad move · A paint · B erase · SELECT + B undo · START leave. Player 1 keeps the menu and the
+//  glyph choice.
+//
+//  Every change is written to the battery save when the stroke ends (A and B both up, on both pads) or the
+//  tool is done.
 #include <string.h>
 #include "deluxe.h"
 #include "../../src/from.h"   // START FROM's table, shared with the Game Boy game
@@ -37,6 +42,7 @@
 #define MSG_FRAMES 90
 #define UNDO_MAX 16           // power of two
 #define MARK_SPRITE 8         // sprites 8-15 the start line, 16-23 the advance line
+#define P2_SPRITE 24          // sprites 24-27 player 2's cursor, in sprite palette 1
 
 enum { MODE_DRAW, MODE_MENU, MODE_NUDGE, MODE_WIDTH };
 enum { M_UNDO, M_COPY, M_PASTE, M_FLIPH, M_FLIPV, M_NUDGE, M_WIDTH, M_CLEAR, M_FROM, M_GUIDE, M_FONTS,
@@ -53,13 +59,16 @@ static uint8_t current = 'A' - FIRST_CODE;   // glyph index (code - 32), never 9
 static uint8_t glyph[8];                     // the glyph being drawn (written to the save as it changes)
 static uint8_t dirty, guide = 1, select_combo, stroke_pending;
 static uint8_t cx = 1, cy = 1, paint, msg_timer, ed_mode, menu_sel;
+uint8_t editor_p2;                           // player 2 is drawing too
+static uint8_t p2x = 6, p2y = 6, p2_paint;
 static uint8_t strip_page;
-static uint8_t undo_buf[UNDO_MAX][8], undo_top, undo_count;
+static uint8_t undo_top, undo_count;
+#define UNDO_ROW(k) (screen_ram + (uint8_t)(k) * 8)   // undo step k of UNDO_MAX, in the screen's RAM (deluxe.h)
 static uint8_t clip[8], has_clip;
 // the state each canvas cell shows (0xFF: not drawn yet). GBDK sends screen writes through a buffer that
 // empties each frame, and the main loop waits while it's full: redrawing all 64 cells takes 8 frames, during
 // which buttons aren't read. So only the cells that change are sent.
-static uint8_t shown[64];
+#define shown (screen_ram + UNDO_MAX * 8)       // [64]
 
 static void menu_draw_from(void);
 
@@ -148,6 +157,20 @@ static void place_cursor(void) {
     move_sprite(1, x + 8, y);
     move_sprite(2, x, y + 8);
     move_sprite(3, x + 8, y + 8);
+}
+
+static void place_cursor2(void) {
+    uint8_t x = (CANVAS_X + 2 * p2x) * 8 + DEVICE_SPRITE_PX_OFFSET_X;
+    uint8_t y = (CANVAS_Y + 2 * p2y) * 8 + DEVICE_SPRITE_PX_OFFSET_Y;
+    move_sprite(P2_SPRITE, x, y);
+    move_sprite(P2_SPRITE + 1, x + 8, y);
+    move_sprite(P2_SPRITE + 2, x, y + 8);
+    move_sprite(P2_SPRITE + 3, x + 8, y + 8);
+}
+
+static void hide_cursor2(void) {
+    uint8_t i;
+    for (i = P2_SPRITE; i < P2_SPRITE + 4; i++) hide_sprite(i);
 }
 
 static void hide_cursor(void) {
@@ -243,7 +266,7 @@ static void step_glyph(int8_t dir) {
 }
 
 static void snapshot(void) {
-    memcpy(undo_buf[undo_top], glyph, 8);
+    memcpy(UNDO_ROW(undo_top), glyph, 8);
     undo_top = (undo_top + 1) & (UNDO_MAX - 1);
     if (undo_count < UNDO_MAX) undo_count++;
 }
@@ -263,7 +286,7 @@ static void undo(void) {
     }
     undo_top = (undo_top - 1) & (UNDO_MAX - 1);
     undo_count--;
-    memcpy(glyph, undo_buf[undo_top], 8);
+    memcpy(glyph, UNDO_ROW(undo_top), 8);
     glyph_changed();
     message("UNDONE");
 }
@@ -512,10 +535,48 @@ static uint8_t menu_update(void) {
     case M_FONTS:
         commit();
         sfx(SFX_BACK);
+        editor_p2 = 0;
         return SCR_FONTS;
     }
     menu_close();
     return SCR_STAY;
+}
+
+// ---- player 2 ----
+
+static void p2_update(void) {
+    uint8_t moved = 0;
+    if (!editor_p2) {
+        if (pressed2 & J_START) {
+            editor_p2 = 1;
+            place_cursor2();
+            message("PLAYER 2 JOINS");
+        }
+        return;
+    }
+    if (pressed2 & J_START) {
+        editor_p2 = 0;
+        hide_cursor2();
+        message("PLAYER 2 LEAVES");
+        return;
+    }
+    if (keys2 & J_SELECT) {
+        if (pressed2 & J_B) undo();
+        return;
+    }
+    if ((moves2 & J_LEFT) && p2x > 0) { p2x--; moved = 1; }
+    if ((moves2 & J_RIGHT) && p2x < 7) { p2x++; moved = 1; }
+    if ((moves2 & J_UP) && p2y > 0) { p2y--; moved = 1; }
+    if ((moves2 & J_DOWN) && p2y < 7) { p2y++; moved = 1; }
+    if (moved) place_cursor2();
+    if (pressed2 & (J_A | J_B)) stroke_pending = 1;
+    if (pressed2 & J_A) {
+        p2_paint = !pix(p2x, p2y);
+        set_pix(p2x, p2y, p2_paint);
+    } else if ((keys2 & J_A) && moved) {
+        set_pix(p2x, p2y, p2_paint);
+    }
+    if ((pressed2 & J_B) || ((keys2 & J_B) && moved)) set_pix(p2x, p2y, 0);
 }
 
 // ---- screen ----
@@ -540,7 +601,7 @@ static const char *const screen_map[15] = {
     "0000000000000000",
 };
 
-void editor_enter(void) {
+void editor_enter(void) BANKED {
     uint8_t i;
     FontSlot *s = active_slot();
     screen_begin();
@@ -556,22 +617,27 @@ void editor_enter(void) {
     set_sprite_tile(3, SPR_CORNER); set_sprite_prop(3, S_FLIPX | S_FLIPY);
     set_sprite_tile(4, SPR_BAR); set_sprite_prop(4, 0);
     set_sprite_tile(5, SPR_BAR); set_sprite_prop(5, S_FLIPY);
+    set_sprite_tile(P2_SPRITE, SPR_CORNER); set_sprite_prop(P2_SPRITE, 1);   // (palette 1: player 2's colour)
+    set_sprite_tile(P2_SPRITE + 1, SPR_CORNER); set_sprite_prop(P2_SPRITE + 1, S_FLIPX | 1);
+    set_sprite_tile(P2_SPRITE + 2, SPR_CORNER); set_sprite_prop(P2_SPRITE + 2, S_FLIPY | 1);
+    set_sprite_tile(P2_SPRITE + 3, SPR_CORNER); set_sprite_prop(P2_SPRITE + 3, S_FLIPX | S_FLIPY | 1);
     ed_mode = MODE_DRAW;
     dirty = 0;
     select_combo = 0;
     stroke_pending = 0;
     msg_timer = 0;
     strip_page = 0xFF;
-    memset(shown, 0xFF, sizeof shown);
+    memset(shown, 0xFF, 64);
     open_glyph(current);
     while (strip_next < STRIP_LEN) strip_step();   // (all at once while the screen is off)
     menu_draw();
     draw_hints();
     place_cursor();
+    if (editor_p2) place_cursor2();
     screen_end(screen_map);
 }
 
-uint8_t editor_update(void) {
+uint8_t editor_update(void) BANKED {
     uint8_t moved = 0;
     strip_step();
     if (msg_timer && --msg_timer == 0) text_pad(CANVAS_X, MSG_Y, "", 16);
@@ -602,6 +668,7 @@ uint8_t editor_update(void) {
         }
         select_combo = 0;
     }
+    p2_update();
     if (keys & J_SELECT) {
         if (moves & (J_LEFT | J_UP)) { step_glyph(-1); select_combo = 1; }
         if (moves & (J_RIGHT | J_DOWN)) { step_glyph(1); select_combo = 1; }
@@ -632,7 +699,7 @@ uint8_t editor_update(void) {
         set_pix(cx, cy, paint);
     }
     if ((pressed & J_B) || ((keys & J_B) && moved)) set_pix(cx, cy, 0);
-    if (!(keys & (J_A | J_B))) {   // the stroke is over: save it
+    if (!(keys & (J_A | J_B)) && !(editor_p2 && (keys2 & (J_A | J_B)))) {   // the strokes are over: save
         stroke_pending = 0;
         commit();
     }

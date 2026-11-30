@@ -157,6 +157,114 @@ for (let i = 0; i < 3; i++) c.combo("select", "a");   // NIGHT -> BLUEPRINT -> C
 out.wrapped = { message: MSG(c), paper: c.palettes()[0], accent: c.palettes()[11] };
 out.sram = Buffer.from(sram).toString("base64");
 
+// ---- two players ----
+c = new Cart(rom);
+const p2 = (b, opts = {}) => c.press(b, { pad: 2, ...opts });
+const DCELL = (p, x, y) => c.tile([4, 20][p] + x, 8 + y) - 224;   // a split-screen cell: 0 off, 4 guide, 8 ink
+const OAM_Y = (n) => c.nes.ppu.spriteMem[n * 4];
+c.go("start");
+c.go("select");
+out.two = { rows: [2, 5, 6, 9, 11, 13, 15, 17, 23, 24].map((y) => c.text(y)), title: c.attr(5, 1) };
+c.png(`${shots}/deluxe-2p.png`);
+
+// SIDE BY SIDE
+c.go("a");
+out.side = { title: c.text(2), names: c.text(4), glyphs: c.text(6), hints: [23, 24, 25].map((y) => c.text(y)),
+             canvases: [c.attr(3, 5), c.attr(11, 5)], cursors: [OAM_Y(30), OAM_Y(31)] };
+c.press("a");                       // P1: A (1,1)
+p2("right");
+p2("a");                            // P2: their A (2,1)
+c.combo("select", "right", { pad: 2 });   // P2 on to B; P1 stays on A
+p2("a");                            // P2: B (2,1)
+out.sideDrawn = { glyphs: c.text(6), p1: [DCELL(0, 1, 1)], p2: [DCELL(1, 2, 1)] };
+c.png(`${shots}/deluxe-side.png`);
+c.combo("select", "b");             // P1 undoes
+out.sideUndo = DCELL(0, 1, 1);
+c.press("a");                       // and draws it again
+c.go("start");                      // P1: back
+out.sideBack = c.text(2);
+
+// HEAD TO HEAD: 5 rounds of 5 seconds
+c.press("right");                   // MODE: HEAD TO HEAD
+for (let i = 0; i < 4; i++) c.press("down");   // P1 FONT, P2 FONT, LETTERS, ROUNDS
+c.press("left");                    // 10 -> 5
+c.press("down");
+for (let i = 0; i < 3; i++) c.press("left");   // TIME 15 -> 10 -> 7 -> 5
+out.headSettings = [5, 6, 13, 15, 17].map((y) => c.text(y));
+c.go("a");
+out.countdown = c.text(14).slice(13);
+c.frames(170);                      // 3, 2, 1, GO
+out.head1 = { round: c.text(10).slice(13, 18), status: c.text(19), cursors: [OAM_Y(30), OAM_Y(31)],
+              letter: c.tile(15, 12), blank: DCELL(0, 1, 1), bar: c.tile(4, 21) };
+c.press("a");                       // P1 draws (1,1)
+c.press("start");                   // and is done first: a star
+p2("start");                        // P2 can't be done with nothing drawn
+out.head1Empty = c.text(27).slice(2);
+p2("a");
+p2("start");                        // done second: next round
+c.frames(10);
+out.head2 = { round: c.text(10).slice(13, 18), status: c.text(19), blank: DCELL(0, 1, 1) };
+c.press("a");                       // P1 draws, then the clock runs out
+c.frames(5 * 60 + 10);
+out.head3 = { round: c.text(10).slice(13, 18) };
+c.combo("select", "start");         // P1 stops: the results so far
+c.frames(45);
+out.headResults = { rows: [2, 4, 5, 8].map((y) => c.text(y)), glyphs: c.attr(1, 4), hint: c.text(25) };
+c.png(`${shots}/deluxe-head-results.png`);
+c.go("a");                          // PLAY AGAIN: new letters, a new countdown
+out.again = { round: c.text(10).slice(13, 18), countdown: c.text(14).slice(13).trim(), status: c.text(19) };
+c.frames(170);                      // (the countdown takes no buttons)
+c.combo("select", "start");
+c.frames(45);
+c.go("b");
+
+// RELAY: the same 5 rounds and 5 seconds, A-Z in order
+for (let i = 0; i < 5; i++) c.press("up");     // back up to MODE (TIME, ROUNDS, LETTERS, P2, P1)
+for (let i = 0; i < 3; i++) c.press("left");   // HEAD -> SIDE -> TOGETHER -> RELAY
+out.relaySettings = [5, 6, 11].map((y) => c.text(y));
+c.go("a");
+c.frames(170);
+out.relay1 = { status: c.text(19), cursors: [OAM_Y(30), OAM_Y(31)] };
+p2("a");                            // not P2's turn: nothing
+out.relay1P2 = DCELL(1, 1, 1);
+c.press("a");
+c.press("start");                   // P1: A (1,1), and hands over
+c.frames(10);
+out.relay2 = { glyphs: c.text(6), status: c.text(19), cursors: [OAM_Y(30), OAM_Y(31)], waiting: DCELL(0, 1, 1) };
+c.png(`${shots}/deluxe-relay.png`);
+p2("down");
+p2("a");
+p2("start");                        // P2: B (1,2)
+c.frames(10);
+out.relay3 = c.text(6);
+c.combo("select", "start");         // stop
+c.frames(45);
+out.relayResults = [2, 4, 8].map((y) => c.text(y));
+c.go("b");
+
+// TOGETHER: the editor, with player 2's cursor
+c.press("right");                   // RELAY -> TOGETHER
+c.go("a");
+out.together = { header: c.text(6), p2: OAM_Y(24) };
+p2("left");
+p2("left");
+p2("a");                            // P2 (their cursor starts at (6,6)): (4,6)
+c.press("down");
+c.press("a");                       // P1: (1,2)
+out.togetherCells = [CELL(c, 4, 6), CELL(c, 1, 2)];
+c.png(`${shots}/deluxe-together.png`);
+p2("start");                        // P2 leaves
+out.p2Leaves = { msg: MSG(c), sprite: OAM_Y(24) };
+p2("start");                        // and comes back
+out.p2Joins = { msg: MSG(c), sprite: OAM_Y(24) };
+p2("down");
+p2("a");                            // P2: (4,7)
+c.combo("select", "b", { pad: 2 });   // and undoes it
+out.p2Undo = { cell: CELL(c, 4, 7), kept: CELL(c, 4, 6), msg: MSG(c) };
+menu(c, M_FONTS);
+c.frames(45);
+out.twoSram = Buffer.from(c.sram()).toString("base64");
+
 // ---- sound ----
 c = new Cart(rom, null, { sound: true });
 c.energy = 0;

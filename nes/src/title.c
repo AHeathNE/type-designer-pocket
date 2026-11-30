@@ -1,4 +1,4 @@
-#pragma bank 0   // switchable bank 0, mapped in for good by main() (see the Makefile)
+#pragma bank 1   // a switchable bank: its screen functions are BANKED (see the Makefile)
 // Title screen (at power-on): a big A and a half-drawn a, the name, and the settings. As the Game Boy
 // game's (src/title.c), on the NES's bigger screen.
 //
@@ -56,7 +56,7 @@ static void draw_settings(void) {
     text_pad(SET_X + 10, SET_Y + 1, theme_name(), 9);
 }
 
-void title_enter(void) {
+void title_enter(void) BANKED {
     screen_begin();
     big_letter('A', 7, 8);
     big_letter('a', 17, DRAWN_ROWS);
@@ -67,7 +67,7 @@ void title_enter(void) {
     screen_end(screen_map);
 }
 
-uint8_t title_update(void) {
+uint8_t title_update(void) BANKED {
     if (moves & (J_UP | J_DOWN)) {
         row ^= 1;
         sfx(SFX_MOVE);

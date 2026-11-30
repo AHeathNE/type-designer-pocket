@@ -35,29 +35,56 @@
 #define SPR_CORNER 0
 #define SPR_BAR 1
 #define SPR_MARK 2   // width mode's dashed lines
+#define SPR_BOX 3    // the split screen's cursor: a box round one 8x8 cell
 
 // Guide fonts (template_id in the save)
 #define TEMPLATE_COUNT 3
 #define TEMPLATE_NONE 0xFF
 
 // ---- input (main.c): this frame's buttons, presses, releases, and d-pad moves with auto-repeat ----
-#define J_DPAD (J_UP | J_DOWN | J_LEFT | J_RIGHT)
-extern uint8_t keys, pressed, released, moves;
+// RAM only the screen being shown needs (the NES has 2 KB, nearly all used): the editor's undo history and
+// canvas cache, the split screen's glyphs and undo. A screen's enter() sets up its part.
+#define SCREEN_RAM 192
+extern uint8_t screen_ram[SCREEN_RAM];
 
-// ---- screens: each has enter() and update(), which returns the next screen or SCR_STAY ----
-enum { SCR_STAY, SCR_TITLE, SCR_FONTS, SCR_NEW, SCR_EDITOR };
-void title_enter(void);
-uint8_t title_update(void);
-void fonts_enter(void);
-uint8_t fonts_update(void);
+#define J_DPAD (J_UP | J_DOWN | J_LEFT | J_RIGHT)
+extern uint8_t keys, pressed, released, moves;        // player 1
+extern uint8_t keys2, pressed2, released2, moves2;    // player 2
+extern uint8_t frame;                                 // counts frames (for the random letters)
+
+// ---- banks (see the Makefile) ----
+#define FONT_BANK 0   // the template fonts and the editor; the other screens are in bank 1
+
+// ---- screens: each has enter() and update(), which returns the next screen or SCR_STAY. They live in
+// switchable banks, so they're BANKED: called through GBDK's trampoline, which maps their bank in ----
+enum { SCR_STAY, SCR_TITLE, SCR_FONTS, SCR_NEW, SCR_EDITOR, SCR_TWO, SCR_DUO, SCR_RESULTS };
+void title_enter(void) BANKED;
+uint8_t title_update(void) BANKED;
+void fonts_enter(void) BANKED;
+uint8_t fonts_update(void) BANKED;
 extern uint8_t new_slot;   // the slot the new-font screen starts again
-void newfont_enter(void);
-uint8_t newfont_update(void);
-void editor_enter(void);
-uint8_t editor_update(void);
+void newfont_enter(void) BANKED;
+uint8_t newfont_update(void) BANKED;
+void editor_enter(void) BANKED;
+uint8_t editor_update(void) BANKED;
+extern uint8_t editor_p2;   // player 2 starts joined (TOGETHER)
+
+// ---- two players (twop.c: the choices; duo.c: the split screen and results) ----
+enum { MODE_TOGETHER, MODE_SIDE, MODE_HEAD, MODE_RELAY, TWO_MODES };
+extern uint8_t two_mode, two_slot[2], two_seconds, two_rounds;
+extern uint8_t two_list[52], two_count;   // the characters to draw, in order (glyph indexes)
+void two_build_list(void);   // (bank 1: twop.c, called from duo.c in the same bank) the letters, from the settings
+void twop_enter(void) BANKED;
+uint8_t twop_update(void) BANKED;
+void duo_enter(void) BANKED;
+uint8_t duo_update(void) BANKED;
+void results_enter(void) BANKED;
+uint8_t results_update(void) BANKED;
 
 // ---- sound (sound.c) ----
-enum { SFX_MOVE, SFX_OK, SFX_BACK, SFX_INK, SFX_ERASE, SFX_ERROR, SFX_COUNT_ALL };
+enum { SFX_MOVE, SFX_OK, SFX_BACK, SFX_INK, SFX_ERASE, SFX_ERROR,
+       SFX_COUNT, SFX_GO, SFX_TICK, SFX_NEXT, SFX_DONE,   // timed rounds: 3-2-1, GO, last seconds, next, over
+       SFX_COUNT_ALL };
 void sound_init(void);
 void sfx(uint8_t id);      // start an effect (nothing when sound is off)
 void sound_update(void);   // once per frame
@@ -73,10 +100,12 @@ FontSlot *active_slot(void);
 void nsave_select(uint8_t i);       // make slot i the active one (kept in the header)
 void nsave_reset(uint8_t tmpl, uint8_t copy);   // start the active slot again
 void nsave_seal(void);              // re-seal the active slot after changing it in place (over the next frames)
+void nsave_seal_slot(uint8_t i);    // ... or slot i
 void nsave_tick(void);              // once a frame: carry on re-sealing
 void nsave_flush(void);             // finish re-sealing now
 uint8_t slot_has_ink(uint8_t i);
 void commit_glyph(uint8_t i, const uint8_t *rows);   // write glyph i into the active slot and re-seal it
+void commit_glyph_to(uint8_t slot, uint8_t i, const uint8_t *rows);   // ... into any slot
 uint8_t nsave_theme(void);
 void nsave_set_theme(uint8_t t);   // written to the header straight away
 uint8_t nsave_sound(void);         // 1: on
@@ -91,7 +120,8 @@ void text_pad(uint8_t x, uint8_t y, const char *s, uint8_t width);
 void text_num(uint8_t x, uint8_t y, uint8_t n);   // up to 3 digits, padded with spaces to 3
 void tile_from(uint8_t tile, const uint8_t *ink, const uint8_t *guide);   // either may be 0
 uint8_t ref_tile(uint8_t i, uint8_t spare);   // character i in Pocket Sans: a UI tile, or drawn into spare
-const uint8_t *template_rows(uint8_t tmpl, uint8_t i);   // a template font's glyph i, or 0 (no guide)
+const uint8_t *template_rows(uint8_t tmpl, uint8_t i);   // a template font's glyph i (a copy, valid until
+                                                         // the next call), or 0 (no guide)
 const char *template_name(uint8_t tmpl);    // up to 12 characters
 uint8_t template_next(uint8_t tmpl);        // SANS, SERIF, 8X8, none, round again
 uint8_t rows_width(const uint8_t *rows, uint8_t width_setting, uint8_t space);   // GB Studio's width

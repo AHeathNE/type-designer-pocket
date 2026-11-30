@@ -3,15 +3,15 @@
 The NES version of Type Designer Pocket: a bigger screen (the glyphs down the side, the drawing in the middle)
 and, coming, two players. It shares the save format, so the website and `tools/sav2font.py` read its saves unchanged.
 
-Status: **D2, caught up with the Game Boy game's editor.** A title screen (sound and colours), the fonts
-screen (three save slots, each with its A-Z shown), a new-font screen (a guide, empty or a copy of it) and the
-editor with the Game Boy game's whole START menu. `tests/test_deluxe.py` plays all of it headless in jsnes and
-reads the save back with `tools/tdpsave.py`. The feasibility spike that came first is in `spike/`.
+Status: **D3, two players.** A title screen (sound and colours), the fonts screen (three save slots, each
+with its A-Z shown), a new-font screen (a guide, empty or a copy of it), the editor with the Game Boy game's
+whole START menu, and four ways to play with two controllers. `tests/test_deluxe.py` plays all of it headless
+in jsnes and reads the save back with `tools/tdpsave.py`. The feasibility spike that came first is in `spike/`.
 
 | Screen | Does |
 | --- | --- |
 | Title | Up/Down choose SOUND or COLORS, Left/Right (or A) change it; START goes on |
-| Fonts | Up/Down choose a slot; A opens it, START makes a new font in it, B goes back to the title |
+| Fonts | Up/Down choose a slot; A opens it, START makes a new font in it, SELECT goes to 2 PLAYERS, B back to the title |
 | New font | GUIDE: Pocket Sans, Pocket Serif, Classic 8x8 or none; START: empty (trace over the guide) or a copy of it. A creates (asking first if the slot has a font), B cancels |
 
 | Editor | Does |
@@ -28,13 +28,30 @@ reads the save back with `tools/tdpsave.py`. The feasibility spike that came fir
 Everything is saved as you go: a stroke when A and B are both up, a tool when it's done. Sound is the Game
 Boy game's effects on the NES's pulse and noise channels (`src/sound.c`).
 
+## Two players
+
+SELECT on the fonts screen opens **2 PLAYERS**: Up/Down choose a setting, Left/Right change it, A plays. A
+setting the mode doesn't use shows `-`. Each player has their own colour (the theme's two cursor colours).
+
+| Mode | How it plays |
+| --- | --- |
+| TOGETHER | The editor, with player 2's cursor on the same glyph. P2: d-pad, A paint, B erase, SELECT + B undo, START leaves (and joins again: P2 can also join any time in the editor with START). P1 keeps the menu and the glyph choice |
+| SIDE BY SIDE | Two canvases, each player on their own font (P1 FONT, P2 FONT) and their own glyph, as long as they like. Each: SELECT + Left/Right another glyph, SELECT + B undo, SELECT tap guide. P1's START goes back |
+| HEAD TO HEAD | Both draw the same letter against one clock: LETTERS (A-Z, a-z, 0-9, both cases) shuffled, ROUNDS (5, 10, 20, 26), TIME (5-60 seconds). 3-2-1-GO, then each glyph starts blank with the guide off (SELECT shows it). START says you're done: done first, with ink, earns a star. A round ends when both are done or the clock runs out. The results show both players' glyphs for each letter, the stars and who won |
+| RELAY | One font, the players take turns a glyph each against the clock, through the letters in order. Only the one whose turn it is has a cursor; START hands over early, and the waiting side shows the glyph just drawn. The results show each glyph and who drew it |
+
+In the timed modes a glyph is saved at the end of its round if it has ink, and left as it was if not. P1's
+SELECT + START stops the game and shows the results so far; from the results A plays again (new letters) and
+B goes back to 2 PLAYERS. The code is `src/twop.c` (the settings) and `src/duo.c` (the split screen and the
+results), each canvas a tile per pixel, the mode, round and letter between them and the clock bar below.
+
 **Colour (D1):** the screen uses all four of the NES's background palettes: one for text, one for your drawing
 (the canvas, the glyphs in the strip and the actual-size preview, each font's A-Z), one for the title and
 messages and one for the hints. Six themes, picked on the title screen or with SELECT + A, and kept in the
 save: GREY, GREEN, PAPER, NIGHT (the Game Boy Color themes' names, in NES colours), BLUEPRINT and CANDY. Each
 also colours the cursor, and has a second cursor colour ready for player 2.
 
-**Next slices:** D3 the second player; D4 colour fonts (glyphs with two or three inks, an extra bit per pixel,
+**Next slices:** D4 colour fonts (glyphs with two or three inks, an extra bit per pixel,
 with the one-bit shape kept so everything that reads saves today still works); D5 playing it on the website.
 Still to do from D2: trying it on the Miyoo Mini (FCEUmm). Not ported: design orders, LEARN, the challenge, the
 type test and SHARE.
@@ -53,15 +70,30 @@ table and sends it in one aligned call. (`set_bkg_attribute_xy_nes16x16` sets on
 
 ## Banks
 
-UNROM has a fixed 16 KB bank at `$C000` and a switchable one at `$8000`. The fixed bank holds what every
-screen uses (`main.c`, `ui.c`, `nsave.c`, `sound.c`); switchable bank 0 holds the three template fonts (5.4 KB)
-and the screens (`editor.c`, `title.c`, `slots.c`, each `#pragma bank 0`). `main()` maps bank 0 in at power-on
-and it stays there, since nothing else is banked, so calls into it are ordinary calls. At D2 bank 0 has about
-2.6 KB left and the fixed bank about 5 KB: the next big piece will need a second switchable bank and GBDK's
-`BANKED` calls (which switch banks through a trampoline), and data in that bank read only from code in it.
+UNROM has a fixed 16 KB bank at `$C000` and one switchable 16 KB window at `$8000`; the ROM is 64 KB, banks
+0-2 switchable and 3 fixed. The fixed bank holds what every screen uses (`main.c`, `ui.c`, `nsave.c`,
+`sound.c`); bank 0 the three template fonts (5.4 KB) and the editor; bank 1 the title, fonts, new-font, 2
+PLAYERS, split-screen and results screens. Bank 2 is empty. Each file says its bank (`#pragma bank N`) and
+its screen functions are `BANKED`: GBDK calls them through a trampoline that maps their bank in. Only one
+switchable bank is mapped at a time, so code in bank 1 can't read the fonts in bank 0: it gets them from
+`template_rows()` in `ui.c` (fixed), which maps bank 0 in, copies the glyph's 8 rows out and maps the caller's
+bank back. At D3: fixed bank about 3.4 KB free, bank 0 about 4.6 KB, bank 1 about 3.2 KB.
 
 The linker doesn't stop when a bank overflows; it writes a ROM that crashes. So `tools/nes_header.py` reads the
-link map and refuses a ROM whose code or data ran past its bank.
+link map and refuses a ROM whose code or data ran past its bank, or whose variables ran past the NES's 2 KB.
+
+## Memory
+
+The NES has 2 KB of RAM: `$0000-$00FF` the zero page (fast, and the only place some 6502 instructions can
+use), `$0100` the stack and GBDK's screen-write buffer, `$0200` the sprite table, and `$0300-$07FF` our
+variables. RAM is now the tightest thing: at D3, 112 bytes are free.
+- SDCC keeps its temporaries ("spills") in the zero page. With the 2-player screens they no longer fitted (the
+  build stopped with `_ZP Length Error`), so the bank-1 screens are compiled with `--no-zp-spill` (theirs go in
+  ordinary RAM) and the rest keep the zero page; the `Makefile` builds each file on its own for that.
+- Buffers only the screen on show needs share `screen_ram` (192 bytes): the editor's undo history and canvas
+  cache, the split screen's glyphs and undo.
+- D4's colour fonts will need RAM for a second plane per glyph being drawn; the save has 1,984 bytes spare at
+  `$7840`, which could also lend some.
 
 ## Keeping the buttons live
 
@@ -109,6 +141,7 @@ on the NES), and jsnes doesn't run mapper 30 at all. `tools/nes_header.py` re-la
 - the NES has 2 KB of work RAM, too little for the Game Boy game's 2 KB working copy of a font, so Deluxe
   edits the font where it sits in battery RAM and re-seals the slot's checksum as it goes
 - GBDK has a function called `mode()`, so a variable of that name doesn't compile
+- SDCC won't cast a byte array to a pointer to arrays: shared RAM is indexed with macros (`UNDO_ROW()`)
 - GBDK queues screen writes and sends a limited amount each frame; the first screen takes about a second
   (formatting a new save is most of it)
 

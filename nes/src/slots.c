@@ -1,4 +1,4 @@
-#pragma bank 0   // switchable bank 0, mapped in for good by main() (see the Makefile)
+#pragma bank 1   // a switchable bank: its screen functions are BANKED (see the Makefile)
 // The fonts screen (the three save slots) and the new-font screen. As the Game Boy game's (src/slots.c,
 // src/picker.c), with room on the NES to show each font's A-Z.
 //
@@ -6,7 +6,7 @@
 //            rows 6, 12, 18    > FONT 1          12/95 +3
 //            rows 7, 13, 19      POCKET SANS     (or SAVE CHECK!; +n counts codes 128-255)
 //            rows 9, 15, 21      A-Z: drawn in ink, undrawn as the guide
-//            rows 25-26    hints
+//            rows 25-26    hints (SELECT: the 2 PLAYERS screen, twop.c)
 //
 // New font:  row 2         NEW FONT IN SLOT n
 //            rows 5, 7     > GUIDE   < POCKET SANS >
@@ -84,7 +84,7 @@ static void draw_cursor(void) {
     for (i = 0; i < SLOT_COUNT; i++) set_bkg_tile_xy(2, SLOT_Y + i * SLOT_GAP, i == sel ? TILE_UI('>') : TILE_BLANK);
 }
 
-void fonts_enter(void) {
+void fonts_enter(void) BANKED {
     uint8_t i;
     if (sel == 0xFF) sel = nsave_active();
     screen_begin();
@@ -92,11 +92,11 @@ void fonts_enter(void) {
     for (i = 0; i < SLOT_COUNT; i++) draw_slot(i);
     draw_cursor();
     text(4, 25, "A:OPEN  START:NEW FONT");
-    text(4, 26, "B:TITLE");
+    text(4, 26, "B:TITLE SELECT:2 PLAYERS");
     screen_end(fonts_map);
 }
 
-uint8_t fonts_update(void) {
+uint8_t fonts_update(void) BANKED {
     if ((moves & J_UP) && sel > 0) { sel--; draw_cursor(); sfx(SFX_MOVE); }
     if ((moves & J_DOWN) && sel + 1 < SLOT_COUNT) { sel++; draw_cursor(); sfx(SFX_MOVE); }
     if (pressed & J_A) {
@@ -112,6 +112,10 @@ uint8_t fonts_update(void) {
     if (pressed & J_B) {
         sfx(SFX_BACK);
         return SCR_TITLE;
+    }
+    if (pressed & J_SELECT) {
+        sfx(SFX_OK);
+        return SCR_TWO;
     }
     return SCR_STAY;
 }
@@ -175,7 +179,7 @@ static void new_hints(void) {
     text_pad(4, NEW_HINT_Y, "A:CREATE  B:CANCEL", 24);
 }
 
-void newfont_enter(void) {
+void newfont_enter(void) BANKED {
     uint8_t i, x, y, basic, ext;
     count_drawn(nsave_slot(new_slot), &basic, &ext);
     drawn = basic + ext;
@@ -204,7 +208,7 @@ void newfont_enter(void) {
     screen_end(new_map);
 }
 
-uint8_t newfont_update(void) {
+uint8_t newfont_update(void) BANKED {
     preview_step();
     if (confirm) {
         if (pressed & J_B) {

@@ -34,7 +34,13 @@ static const Step s_back[] = {{2, G5, 0x61, 3}, {2, C5, 0x61, 4}, END};
 static const Step s_ink[] = {{2, C6, 0x31, 1}, END};
 static const Step s_erase[] = {{4, 4, 0x31, 1}, END};
 static const Step s_error[] = {{1, C4, 0x92, 6}, {1, C4_FLAT, 0x92, 8}, END};
-static const Step *const effects[SFX_COUNT_ALL] = {s_move, s_ok, s_back, s_ink, s_erase, s_error};
+static const Step s_count[] = {{1, A4, 0xA3, 12}, END};
+static const Step s_go[] = {{1, C6, 0xC4, 24}, END};
+static const Step s_tick[] = {{4, 1, 0x41, 1}, END};
+static const Step s_next[] = {{2, E5, 0x82, 4}, {2, C6, 0x82, 6}, END};
+static const Step s_done[] = {{1, C5, 0xB2, 6}, {1, E5, 0xB2, 6}, {1, G5, 0xB2, 6}, {1, C6, 0xB4, 18}, END};
+static const Step *const effects[SFX_COUNT_ALL] = {s_move, s_ok, s_back, s_ink, s_erase, s_error,
+                                                   s_count, s_go, s_tick, s_next, s_done};
 
 static const Step *playing;
 static uint8_t wait;
