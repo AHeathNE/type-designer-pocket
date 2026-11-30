@@ -58,8 +58,8 @@ function bindControls() {
   window.addEventListener("blur", () => pocket && pocket.releaseAll());
   for (const el of document.querySelectorAll("[data-btn]")) {
     const btn = el.dataset.btn;
-    const down = (e) => { e.preventDefault(); el.setPointerCapture?.(e.pointerId); el.classList.add("down"); pocket?.set(btn, true); };
-    const up = () => { el.classList.remove("down"); pocket?.set(btn, false); };
+    const down = (e) => { e.preventDefault(); el.setPointerCapture?.(e.pointerId); el.classList.add("pressed"); pocket?.set(btn, true); };
+    const up = () => { el.classList.remove("pressed"); pocket?.set(btn, false); };
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
