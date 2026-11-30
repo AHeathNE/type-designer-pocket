@@ -46,10 +46,11 @@ $(PY):
 test: $(ROM) | $(PY)
 	$(PY) -m unittest discover -s tests -v
 
-web: $(ROM)
+web: $(ROM) nes
 	rm -rf build/web
 	cp -r web build/web
 	cp $(ROM) build/web/
+	cp build/nes/type-designer-deluxe.nes build/web/   # for deluxe.html
 
 # box die-lines and printable boxes (packaging/README.md); needs Inkscape for the PDFs
 boxes:
@@ -58,4 +59,8 @@ boxes:
 clean:
 	rm -rf build
 
-.PHONY: all test web boxes clean
+# Type Designer Deluxe, the NES version (nes/Makefile)
+nes:
+	$(MAKE) -C nes
+
+.PHONY: all test web boxes clean nes

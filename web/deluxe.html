@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Type Designer Deluxe</title>
+  <meta name="description" content="Design pixel fonts in colour, alone or with a friend, on the NES. Then export them for GB Studio or as an .otf.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Type Designer Deluxe</h1>
+    <p>The NES version of <a href="./">Type Designer Pocket</a>: a bigger screen, fonts in three inks, and two players.
+      Its fonts export for GB Studio or as an <code>.otf</code>, in colour if you drew them in colour.</p>
+  </header>
+
+  <main class="nes">
+    <section id="play" aria-label="The game">
+      <div class="console nes-console">
+        <div class="screen-wrap">
+          <canvas id="screen" class="nes-screen" width="256" height="240" aria-label="Game screen"></canvas>
+          <p id="screen-msg">Loading the game…</p>
+          <p id="sound-hint" class="sound-hint" hidden>Click or press a key once to turn the sound on.</p>
+        </div>
+      </div>
+      <div class="row game-row">
+        <button id="btn-full" class="btn">Full screen</button>
+      </div>
+
+      <div class="box">
+        <h2>Keyboard</h2>
+        <table class="keymap">
+          <thead><tr><th></th><th>Player 1</th><th>Player 2</th></tr></thead>
+          <tbody>
+            <tr><td>Move</td><td><kbd>←↑→↓</kbd></td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td></tr>
+            <tr><td>A</td><td><kbd>X</kbd></td><td><kbd>E</kbd></td></tr>
+            <tr><td>B</td><td><kbd>Z</kbd></td><td><kbd>Q</kbd></td></tr>
+            <tr><td>START</td><td><kbd>Enter</kbd></td><td><kbd>2</kbd></td></tr>
+            <tr><td>SELECT</td><td><kbd>Shift</kbd></td><td><kbd>1</kbd></td></tr>
+          </tbody>
+        </table>
+        <p class="note"><kbd>F</kbd> full screen. Player 2 joins the editor with START, or picks a game with SELECT on the fonts screen (2 PLAYERS).</p>
+      </div>
+
+      <div class="box" id="save-box">
+        <h2>Save</h2>
+        <p id="save-status" class="status">Saving in this browser.</p>
+        <div class="row">
+          <button id="btn-download-sav" class="btn">Download .sav</button>
+          <label class="btn" id="btn-load-sav">Load a .sav<input type="file" id="file-load-sav" accept=".sav,.ram,.srm,application/octet-stream" hidden></label>
+        </div>
+        <p class="note">Kept apart from Type Designer Pocket's save. The <code>.sav</code> works in NES emulators (and handhelds: rename it to match the game, often <code>.srm</code>), and a Type Designer Pocket save loads here too.</p>
+      </div>
+
+      <div class="box">
+        <h2>Controllers</h2>
+        <p id="pad-status" class="status">No controller yet. Pair it with your computer, then press any button on it.</p>
+        <label class="check"><input type="checkbox" id="swap-ab"> Swap A and B</label>
+        <p class="note">The first controller plays player 1, the second player 2. D-pad or left stick to move; the right face button is A and the bottom one is B. Start and Select (or Back/View) are START and SELECT.</p>
+      </div>
+
+      <p class="note">Sound and colours are set on the game's title screen (SOUND, COLORS). Browsers only play sound after a click or a key press.</p>
+    </section>
+
+    <section id="fonts" aria-labelledby="fonts-h">
+      <h2 id="fonts-h">Your fonts</h2>
+      <p id="fonts-msg" class="msg" hidden></p>
+      <div id="slots"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Type Designer Deluxe by AHeathNE. Code MIT · Pocket Sans and Pocket Serif OFL 1.1 · Classic 8×8 from font8x8 by Daniel Hepper, public domain.</p>
+    <p>Runs on <a href="https://github.com/bfirsh/jsnes">jsnes</a> by Ben Firshman (Apache 2.0). <code>.otf</code> files are built with <a href="https://github.com/opentypejs/opentype.js">opentype.js</a> (MIT). Made with <a href="https://github.com/gbdk-2020/gbdk-2020">GBDK-2020</a>.</p>
+    <p><a href="./">Type Designer Pocket</a> · <a href="https://github.com/AHeathNE/type-designer-pocket">Source on GitHub</a></p>
+  </footer>
+
+  <template id="slot-card">
+    <article class="slot">
+      <header>
+        <h3 class="slot-title"></h3>
+        <p class="slot-meta"></p>
+        <p class="slot-bad" hidden>This font failed its checksum. The save may be damaged, so check it before you use it.</p>
+      </header>
+      <canvas class="grid" aria-label="All 223 characters"></canvas>
+      <label class="field">Type test
+        <input class="sample" type="text" maxlength="200" spellcheck="false">
+      </label>
+      <canvas class="test" aria-label="Type test"></canvas>
+      <div class="export">
+        <label class="field">Font name
+          <input class="name" type="text" maxlength="40" spellcheck="false">
+        </label>
+        <button class="btn primary export-gbs">GB Studio (.zip)</button>
+        <button class="btn export-otf">.otf</button>
+      </div>
+    </article>
+  </template>
+
+  <script src="vendor/jsnes/jsnes.min.js"></script>
+  <script src="vendor/opentype.min.js"></script>
+  <script type="module" src="js/deluxe.js"></script>
+</body>
+</html>

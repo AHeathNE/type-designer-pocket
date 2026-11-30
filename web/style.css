@@ -207,3 +207,14 @@ footer p { margin: 4px 0; }
 .msg.warn { color: var(--warn); }
 #how { margin-top: 32px; }
 #how h2 { font-size: 17px; color: var(--ink); }
+
+/* ---- Type Designer Deluxe (deluxe.html): the NES's wider screen, two players' keys ---- */
+main.nes { grid-template-columns: minmax(300px, 560px) 1fr; }
+@media (max-width: 960px) { main.nes { grid-template-columns: 1fr; } }
+.nes-console { max-width: 560px; border-radius: 14px; }
+#screen.nes-screen { aspect-ratio: 256 / 240; background: #000; }
+.screen-wrap:fullscreen #screen.nes-screen { width: min(100vw, calc(100vh * 256 / 240)); }
+.keymap { border-collapse: collapse; font-size: 14px; margin: 4px 0 6px; }
+.keymap th, .keymap td { text-align: left; padding: 3px 14px 3px 0; }
+.keymap th { color: var(--muted); font-weight: 600; }
+.deluxe-link { margin-top: 8px; }

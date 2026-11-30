@@ -1,7 +1,7 @@
 # Type Designer Deluxe (NES)
 
 The NES version of Type Designer Pocket: a bigger screen (the glyphs down the side, the drawing in the middle)
-and, coming, two players. It shares the save format, so the website and `tools/sav2font.py` read its saves unchanged.
+and two players. It shares the save format, so the website and `tools/sav2font.py` read its saves unchanged.
 
 Status: **D4, colour fonts.** A title screen (sound and colours), the fonts screen (three save slots, each
 with its A-Z shown), a new-font screen (a guide, empty or a copy of it), the editor with the Game Boy game's
@@ -79,7 +79,14 @@ new font forgets its slot's colour. The pool is sealed with a CRC-16 a piece at 
 tables, version 0): ink 3 drawn behind, then ink 1, then ink 2; ink 1 on AUTO follows the text colour. Apps
 without colour fonts draw the plain shape. NES colour numbers become RGB with FCEUX's default palette.
 
-**Next slices:** D5 playing it on the website.
+## On the website
+
+`deluxe.html` plays it in the browser on jsnes (`web/js/nes.js`): two players on the keyboard or two game
+controllers, sound, full screen, the save kept in the browser (apart from Pocket's) with download and load,
+and the fonts underneath with their exports, colour `.otf` included. The page reports a save once the game
+has stopped writing it for a moment, since the game re-seals its checksums over several frames.
+
+**Next:** try it on real hardware and the Miyoo Mini (FCEUmm): the save, the colours, a second controller.
 Still to do from D2: trying it on the Miyoo Mini (FCEUmm). Not ported: design orders, LEARN, the challenge, the
 type test and SHARE.
 
