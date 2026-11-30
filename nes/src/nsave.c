@@ -10,7 +10,7 @@
 // can each have one going) and nsave_tick(), once a frame, does SEAL_STEP bytes of the first (about 17
 // frames for a slot). Anything that reads a slot's checksum or changes the active slot finishes them first
 // (nsave_flush). If the power goes in between, the data is all there and the slot shows SAVE CHECK! until it's
-// next changed.
+// next changed. The colour pool (src/save.h) is sealed the same way, as job POOL_JOB.
 #include <string.h>
 #include "deluxe.h"
 
@@ -19,11 +19,20 @@
 
 #define SEAL_STEP 128
 
+#define POOL (SRAM + POOL_OFFSET)
+#define POOL_JOB SLOT_COUNT   // sealing jobs: slots 0-2, then the pool
+#define JOBS (SLOT_COUNT + 1)
+#define ENTRY(k) ((PoolEntry *)(POOL + sizeof(PoolHeader) + (uint16_t)(k) * POOL_ENTRY))
+
 uint8_t nsave_status;
-static uint8_t sealing;   // bit i: slot i is being re-sealed
-static uint8_t seal_hi[SLOT_COUNT], seal_lo[SLOT_COUNT];
-static uint16_t seal_pos[SLOT_COUNT];
+static uint8_t sealing;   // bit k: job k is being re-sealed
+static uint8_t seal_hi[JOBS], seal_lo[JOBS];
+static uint16_t seal_pos[JOBS];
 static SaveHeader *const header = (SaveHeader *)0x6000;
+static PoolHeader *const pool = (PoolHeader *)(0x6000 + POOL_OFFSET);
+
+static void format_pool(void);
+static void pool_forget_slot(uint8_t slot);
 
 // CRC-16/CCITT-FALSE, table driven; the table lives in ROM (generated, like src/save.c's at boot)
 static const uint8_t crc_hi[256] = {
@@ -104,19 +113,29 @@ uint8_t slot_has_ink(uint8_t i) {
     return rows_ink(active_slot()->glyphs[i]);
 }
 
+// a sealing job's bytes, and its length (its CRC follows)
+static uint8_t *job_base(uint8_t k) {
+    return k < SLOT_COUNT ? (uint8_t *)nsave_slot(k) : POOL;
+}
+
+static uint16_t job_len(uint8_t k) {
+    return k < SLOT_COUNT ? sizeof(FontSlot) - 2 : POOL_SIZE - 2;
+}
+
 void nsave_tick(void) {
     uint8_t k, hi, lo, idx, i, n;
-    uint16_t pos;
+    uint16_t pos, len;
+    uint8_t *base;
     const uint8_t *p;
-    FontSlot *s;
     if (!sealing) return;
     for (k = 0; !(sealing & (1 << k)); k++) {}
     hi = seal_hi[k];
     lo = seal_lo[k];
     pos = seal_pos[k];
-    s = nsave_slot(k);
-    p = (const uint8_t *)s + pos;
-    n = sizeof(FontSlot) - 2 - pos > SEAL_STEP ? SEAL_STEP : (uint8_t)(sizeof(FontSlot) - 2 - pos);
+    base = job_base(k);
+    len = job_len(k);
+    p = base + pos;
+    n = len - pos > SEAL_STEP ? SEAL_STEP : (uint8_t)(len - pos);
     for (i = 0; i < n; i++) {
         idx = hi ^ p[i];
         hi = lo ^ crc_hi[idx];
@@ -125,8 +144,8 @@ void nsave_tick(void) {
     seal_hi[k] = hi;
     seal_lo[k] = lo;
     seal_pos[k] = pos + n;
-    if (pos + n == sizeof(FontSlot) - 2) {
-        s->crc = ((uint16_t)hi << 8) | lo;
+    if (pos + n == len) {
+        *(uint16_t *)(base + len) = ((uint16_t)hi << 8) | lo;
         sealing &= ~(1 << k);
     }
 }
@@ -167,7 +186,7 @@ static void seal(FontSlot *s) {
     s->crc = slot_crc((const uint8_t *)s, sizeof(FontSlot) - 2);
 }
 
-void nsave_seal_slot(uint8_t i) {   // (start again from the top if one was under way: the slot changed)
+void nsave_seal_slot(uint8_t i) {   // (start again from the top if one was under way: it changed; i may be POOL_JOB)
     sealing |= 1 << i;
     seal_pos[i] = 0;
     seal_hi[i] = seal_lo[i] = 0xFF;
@@ -208,6 +227,7 @@ static void format_save(void) {
     header->slot_count = SLOT_COUNT;
     header->active = 0;
     seal_header();
+    format_pool();
 }
 
 void nsave_init(void) {
@@ -216,7 +236,9 @@ void nsave_init(void) {
         nsave_status = SAVE_NEW;
         return;
     }
-    // ours: never wiped, even if a checksum fails
+    // ours: never wiped, even if a checksum fails. A save from the Game Boy game has no colour pool yet.
+    if (pool->magic[0] != 'T' || pool->magic[1] != 'D' || pool->magic[2] != 'P' || pool->magic[3] != 'C')
+        format_pool();
     nsave_status = (header->crc == slot_crc((const uint8_t *)header, sizeof(SaveHeader) - 2) &&
                     nsave_slot_ok(nsave_active())) ? SAVE_OK : SAVE_DAMAGED;
 }
@@ -240,17 +262,128 @@ void nsave_reset(uint8_t tmpl, uint8_t copy) {
             if (rows_ink(rows)) s->used[g >> 3] |= 1 << (g & 7);
         }
     seal(s);
+    pool_forget_slot(i);
     nsave_status = SAVE_OK;
 }
 
-void commit_glyph_to(uint8_t slot, uint8_t i, const uint8_t *rows) {
+// ---- the colour pool (src/save.h) ----
+
+static const uint8_t default_inks[3] = {INK_AUTO, 0x16, 0x21};   // the screen's ink, red, sky blue
+
+static uint8_t check_of(const uint8_t *rows) {
+    uint16_t c = slot_crc(rows, 8);
+    return (uint8_t)(c >> 8) ^ (uint8_t)c;
+}
+
+static void format_pool(void) {
+    uint8_t i;
+    memset(POOL, 0, POOL_SIZE);
+    memcpy(pool->magic, "TDPC", 4);
+    pool->version = 1;
+    for (i = 0; i < SLOT_COUNT; i++) memcpy(pool->inks[i], default_inks, 3);
+    *(uint16_t *)(POOL + POOL_SIZE - 2) = slot_crc(POOL, POOL_SIZE - 2);
+}
+
+// the entry for (slot, glyph): its index, or where it would go (entries are sorted by slot, then glyph)
+static uint8_t pool_find(uint8_t slot, uint8_t glyph, uint8_t *found) {
+    uint8_t lo = 0, hi = pool->count, mid;
+    uint16_t key = ((uint16_t)slot << 8) | glyph, k;
+    PoolEntry *e;
+    *found = 0;
+    while (lo < hi) {
+        mid = (lo + hi) >> 1;
+        e = ENTRY(mid);
+        k = ((uint16_t)e->slot << 8) | e->glyph;
+        if (k == key) {
+            *found = 1;
+            return mid;
+        }
+        if (k < key) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+static void pool_remove(uint8_t k) {   // entries after k move down one (GBDK's NES library has no memmove)
+    uint8_t *to = (uint8_t *)ENTRY(k);
+    uint16_t n = (uint16_t)(pool->count - k - 1) * POOL_ENTRY, j;
+    for (j = 0; j < n; j++) to[j] = to[j + POOL_ENTRY];
+    pool->count--;
+    memset(ENTRY(pool->count), 0, POOL_ENTRY);
+}
+
+uint8_t nsave_plane(uint8_t slot, uint8_t glyph, uint8_t *out) {
+    uint8_t found, k = pool_find(slot, glyph, &found);
+    PoolEntry *e = ENTRY(k);
+    if (!found || e->check != check_of(nsave_slot(slot)->glyphs[glyph])) {   // none, or stale
+        memset(out, 0, 8);
+        return 0;
+    }
+    memcpy(out, e->plane, 8);
+    return 1;
+}
+
+// keep (slot, glyph)'s plane, after its rows are written: 0 if the pool is full
+static uint8_t pool_put(uint8_t slot, uint8_t glyph, const uint8_t *plane) {
+    uint8_t found, k = pool_find(slot, glyph, &found);
+    uint8_t *at;
+    uint16_t n, j;
+    PoolEntry *e;
+    if (!plane || !rows_ink(plane)) {   // no colour: no entry
+        if (found) {
+            pool_remove(k);
+            nsave_seal_slot(POOL_JOB);
+        }
+        return 1;
+    }
+    if (!found) {
+        if (pool->count >= POOL_MAX) return 0;
+        at = (uint8_t *)ENTRY(k);
+        n = (uint16_t)(pool->count - k) * POOL_ENTRY;
+        for (j = n; j; j--) at[j - 1 + POOL_ENTRY] = at[j - 1];   // move the rest up one, from the end
+        pool->count++;
+        ENTRY(k)->slot = slot;
+        ENTRY(k)->glyph = glyph;
+    }
+    e = ENTRY(k);
+    e->check = check_of(nsave_slot(slot)->glyphs[glyph]);
+    memcpy(e->plane, plane, 8);
+    nsave_seal_slot(POOL_JOB);
+    return 1;
+}
+
+static void pool_forget_slot(uint8_t slot) {   // a font started again: its colour goes, its inks go back
+    uint8_t k = 0;
+    while (k < pool->count) {
+        if (ENTRY(k)->slot == slot) pool_remove(k);
+        else k++;
+    }
+    memcpy(pool->inks[slot], default_inks, 3);
+    nsave_seal_slot(POOL_JOB);
+}
+
+uint8_t nsave_ink(uint8_t slot, uint8_t k) {
+    return pool->inks[slot][k];
+}
+
+void nsave_set_ink(uint8_t slot, uint8_t k, uint8_t colour) {
+    pool->inks[slot][k] = colour;
+    nsave_seal_slot(POOL_JOB);
+}
+
+uint8_t nsave_pool_used(void) {
+    return pool->count;
+}
+
+uint8_t commit_glyph_to(uint8_t slot, uint8_t i, const uint8_t *rows, const uint8_t *plane) {
     FontSlot *s = nsave_slot(slot);
     memcpy(s->glyphs[i], rows, 8);
     if (rows_ink(rows)) s->used[i >> 3] |= 1 << (i & 7);
     else s->used[i >> 3] &= ~(1 << (i & 7));
     nsave_seal_slot(slot);
+    return pool_put(slot, i, plane);
 }
 
-void commit_glyph(uint8_t i, const uint8_t *rows) {
-    commit_glyph_to(nsave_active(), i, rows);
+uint8_t commit_glyph(uint8_t i, const uint8_t *rows, const uint8_t *plane) {
+    return commit_glyph_to(nsave_active(), i, rows, plane);
 }

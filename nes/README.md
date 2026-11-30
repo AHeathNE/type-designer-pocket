@@ -3,9 +3,9 @@
 The NES version of Type Designer Pocket: a bigger screen (the glyphs down the side, the drawing in the middle)
 and, coming, two players. It shares the save format, so the website and `tools/sav2font.py` read its saves unchanged.
 
-Status: **D3, two players.** A title screen (sound and colours), the fonts screen (three save slots, each
+Status: **D4, colour fonts.** A title screen (sound and colours), the fonts screen (three save slots, each
 with its A-Z shown), a new-font screen (a guide, empty or a copy of it), the editor with the Game Boy game's
-whole START menu, and four ways to play with two controllers. `tests/test_deluxe.py` plays all of it headless
+whole START menu and three inks to draw with, and four ways to play with two controllers. `tests/test_deluxe.py` plays all of it headless
 in jsnes and reads the save back with `tools/tdpsave.py`. The feasibility spike that came first is in `spike/`.
 
 | Screen | Does |
@@ -17,13 +17,14 @@ in jsnes and reads the save back with `tools/tdpsave.py`. The feasibility spike 
 | Editor | Does |
 | --- | --- |
 | D-pad | Move the cursor (hold to repeat) |
-| A | Paint (toggles; hold and move to keep painting) |
+| A | Paint with the chosen ink (A on a pixel already in that ink rubs it out; hold and move to keep painting) |
 | B | Erase (hold and move to keep erasing) |
 | SELECT (tap) | Guide on/off |
-| SELECT + a direction | Previous / next glyph (codes 32-126, then 128-255) |
+| SELECT + Left/Right | Previous / next glyph (codes 32-126, then 128-255) |
+| SELECT + Up/Down | Choose the ink: 1, 2 or 3. The cursor takes its colour |
 | SELECT + B | Undo |
 | SELECT + A | Next colour theme |
-| START | The menu, down the right-hand side: UNDO (16 steps per glyph, a stroke at a time), COPY, PASTE, FLIP H, FLIP V, NUDGE (the d-pad moves the glyph, A when done), WIDTH (Left/Right a fixed GB Studio width, B automatic; dashed lines show where the glyph starts and where the next one begins, and a fixed width shows as `W5*`), CLEAR, FROM (start from a related glyph, shown beside it, as in the Game Boy game: `src/from.h` is shared), GUIDE (cycle the guide font) and FONTS. The hint lines say what the chosen item does |
+| START | The menu, down the right-hand side: UNDO (8 steps per glyph, a stroke at a time), COPY, PASTE, FLIP H, FLIP V, NUDGE (the d-pad moves the glyph, A when done), WIDTH (Left/Right a fixed GB Studio width, B automatic; dashed lines show where the glyph starts and where the next one begins, and a fixed width shows as `W5*`), CLEAR, FROM (start from a related glyph, shown beside it, as in the Game Boy game: `src/from.h` is shared), GUIDE (cycle the guide font), INKS (each ink's colour: Up/Down an ink, Left/Right its colour, A done) and FONTS. The hint lines say what the chosen item does. The tools carry the colour along |
 
 Everything is saved as you go: a stroke when A and B are both up, a tool when it's done. Sound is the Game
 Boy game's effects on the NES's pulse and noise channels (`src/sound.c`).
@@ -51,8 +52,34 @@ messages and one for the hints. Six themes, picked on the title screen or with S
 save: GREY, GREEN, PAPER, NIGHT (the Game Boy Color themes' names, in NES colours), BLUEPRINT and CANDY. Each
 also colours the cursor, and has a second cursor colour ready for player 2.
 
-**Next slices:** D4 colour fonts (glyphs with two or three inks, an extra bit per pixel,
-with the one-bit shape kept so everything that reads saves today still works); D5 playing it on the website.
+## Colour fonts
+
+A pixel is off or one of three inks:
+
+| Ink | What it is | Default colour |
+| --- | --- | --- |
+| 1 | The shape: what the plain font has | AUTO: the theme's ink on screen, the text's own colour in an exported font |
+| 2 | A second colour inside the shape (an inline, a highlight) | `$16` red |
+| 3 | Outside the shape (a shadow, an outline): not part of the plain font | `$21` sky blue |
+
+Each font has its own three colours, chosen from the NES's colours with INKS. On the canvas an inked cell is
+drawn in the font's palette (in the editor palette 3 holds the font's inks, so the hint lines go in the text
+colour); the strip and the actual-size preview show the glyphs in colour too. The fonts screen and the split
+screen show the shape in one colour, and the split screen paints in ink 1 but keeps a glyph's colour.
+
+**In the save** (`src/save.h`, `tools/tdpsave.py`): a font's glyph rows stay the shape (inks 1 and 2), so the
+Game Boy game, the GB Studio export and everything else that reads the one-bit font see what they always did.
+A glyph with colour adds a plane, one bit per pixel, set for inks 2 and 3. Planes are kept in a pool in the
+save's spare 1,984 bytes (from `$7840`), only for the glyphs that use colour: 178 glyphs across the three
+fonts (COLOR STORE FULL says when it's full; the shape is saved anyway). Each entry keeps a check of the shape
+it was drawn on: if the Game Boy game changes that glyph, the colour is stale and ignored rather than wrong. A
+new font forgets its slot's colour. The pool is sealed with a CRC-16 a piece at a time, like the slots.
+
+**On the website** a colour font's cards show it in colour, and its `.otf` is a colour font (COLR and CPAL
+tables, version 0): ink 3 drawn behind, then ink 1, then ink 2; ink 1 on AUTO follows the text colour. Apps
+without colour fonts draw the plain shape. NES colour numbers become RGB with FCEUX's default palette.
+
+**Next slices:** D5 playing it on the website.
 Still to do from D2: trying it on the Miyoo Mini (FCEUmm). Not ported: design orders, LEARN, the challenge, the
 type test and SHARE.
 
@@ -77,7 +104,7 @@ PLAYERS, split-screen and results screens. Bank 2 is empty. Each file says its b
 its screen functions are `BANKED`: GBDK calls them through a trampoline that maps their bank in. Only one
 switchable bank is mapped at a time, so code in bank 1 can't read the fonts in bank 0: it gets them from
 `template_rows()` in `ui.c` (fixed), which maps bank 0 in, copies the glyph's 8 rows out and maps the caller's
-bank back. At D3: fixed bank about 3.4 KB free, bank 0 about 4.6 KB, bank 1 about 3.2 KB.
+bank back. At D4: fixed bank about 1.1 KB free, bank 0 about 3.0 KB, bank 1 about 2.4 KB, bank 2 all 16 KB.
 
 The linker doesn't stop when a bank overflows; it writes a ROM that crashes. So `tools/nes_header.py` reads the
 link map and refuses a ROM whose code or data ran past its bank, or whose variables ran past the NES's 2 KB.
@@ -86,14 +113,14 @@ link map and refuses a ROM whose code or data ran past its bank, or whose variab
 
 The NES has 2 KB of RAM: `$0000-$00FF` the zero page (fast, and the only place some 6502 instructions can
 use), `$0100` the stack and GBDK's screen-write buffer, `$0200` the sprite table, and `$0300-$07FF` our
-variables. RAM is now the tightest thing: at D3, 112 bytes are free.
+variables. RAM is the tightest thing: at D4, 42 bytes are free, and 10 of the zero page.
 - SDCC keeps its temporaries ("spills") in the zero page. With the 2-player screens they no longer fitted (the
   build stopped with `_ZP Length Error`), so the bank-1 screens are compiled with `--no-zp-spill` (theirs go in
   ordinary RAM) and the rest keep the zero page; the `Makefile` builds each file on its own for that.
-- Buffers only the screen on show needs share `screen_ram` (192 bytes): the editor's undo history and canvas
-  cache, the split screen's glyphs and undo.
-- D4's colour fonts will need RAM for a second plane per glyph being drawn; the save has 1,984 bytes spare at
-  `$7840`, which could also lend some.
+- Buffers only the screen on show needs share `screen_ram` (192 bytes): the editor's undo history (shape and
+  plane) and canvas cache, the split screen's glyphs, planes, undo and scratch rows.
+- SDCC gives every function's local arrays RAM of their own for good, so tile-building code in `ui.c` shares one
+  16-byte buffer and the split screen builds rows in `screen_ram`.
 
 ## Keeping the buttons live
 

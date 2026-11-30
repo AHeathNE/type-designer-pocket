@@ -16,7 +16,8 @@ const slots = save.slots.map((slot) => {
   const tiles = [];
   for (let code = FIRST_CODE; code < FIRST_CODE + GLYPHS; code++) {
     const { rows, override } = tileFor(slot, code);
-    tiles.push(exportTile(rows, override, slot.spaceWidth));
+    const { ink, width } = exportTile(rows, override, slot.spaceWidth);
+    tiles.push({ ink, width });
   }
   // outline area (shoelace) per glyph: must equal the number of ink pixels
   const areas = tiles.map(({ ink }) =>

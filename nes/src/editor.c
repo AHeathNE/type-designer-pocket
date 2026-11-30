@@ -13,13 +13,18 @@
 //  rows 23-25    hints; row 27 a message line
 //  colours: see screen_map below
 //
-//  Player 1: D-pad move · A paint (toggles; hold and move to keep painting) · B erase · SELECT tap guide
-//  on/off · SELECT + a direction: previous/next glyph · SELECT + B undo · SELECT + A next colour theme ·
-//  START menu: undo, copy, paste, flip, nudge, width, clear, start from, guide font, back to the fonts
+//  Player 1: D-pad move · A paint with the chosen ink (toggles; hold and move to keep painting) · B erase ·
+//  SELECT tap guide on/off · SELECT + Left/Right previous/next glyph · SELECT + Up/Down choose the ink ·
+//  SELECT + B undo · SELECT + A next colour theme · START menu: undo, copy, paste, flip, nudge, width, clear,
+//  start from, guide font, inks (their colours), back to the fonts
+//
+//  Colour (src/save.h): a pixel is off or ink 1 (the shape), ink 2 (inside the shape) or ink 3 (outside it).
+//  `glyph` holds the shape, `plane` the colour bits. Inked canvas cells and the glyphs in the strip use the
+//  font's own palette (PAL_FONT); the cursor takes the colour of the ink it paints with.
 //
 //  Player 2 (TOGETHER, or START on pad 2 at any time): their own cursor in their own colour on the same
-//  canvas · D-pad move · A paint · B erase · SELECT + B undo · START leave. Player 1 keeps the menu and the
-//  glyph choice.
+//  canvas · D-pad move · A paint · B erase · SELECT + Up/Down their ink · SELECT + B undo · START leave.
+//  Player 1 keeps the menu and the glyph choice.
 //
 //  Every change is written to the battery save when the stroke ends (A and B both up, on both pads) or the
 //  tool is done.
@@ -40,35 +45,39 @@
 #define HINT_Y 23
 #define MSG_Y 27
 #define MSG_FRAMES 90
-#define UNDO_MAX 16           // power of two
+#define UNDO_MAX 8            // power of two (each step is the shape and the plane: 16 bytes)
+#define SWATCH_TILE 58        // + k: ink k + 1, solid (the INKS menu)
 #define MARK_SPRITE 8         // sprites 8-15 the start line, 16-23 the advance line
 #define P2_SPRITE 24          // sprites 24-27 player 2's cursor, in sprite palette 1
 
-enum { MODE_DRAW, MODE_MENU, MODE_NUDGE, MODE_WIDTH };
-enum { M_UNDO, M_COPY, M_PASTE, M_FLIPH, M_FLIPV, M_NUDGE, M_WIDTH, M_CLEAR, M_FROM, M_GUIDE, M_FONTS,
+enum { MODE_DRAW, MODE_MENU, MODE_NUDGE, MODE_WIDTH, MODE_INKS };
+enum { M_UNDO, M_COPY, M_PASTE, M_FLIPH, M_FLIPV, M_NUDGE, M_WIDTH, M_CLEAR, M_FROM, M_GUIDE, M_INKS, M_FONTS,
        MENU_COUNT };
 // (columns 0 and 31 are hidden on many TVs, and in jsnes: everything stays in columns 1-30)
 static const char *const menu_labels[MENU_COUNT] = {
-    "UNDO", "COPY", "PASTE", "FLIP H", "FLIP V", "NUDGE", "WIDTH", "CLEAR", "FROM", "GUIDE", "FONTS"};
+    "UNDO", "COPY", "PASTE", "FLIP H", "FLIP V", "NUDGE", "WIDTH", "CLEAR", "FROM", "GUIDE", "INKS", "FONTS"};
 static const char *const menu_about[MENU_COUNT] = {   // the hint line while the item is chosen
     "TAKE BACK A STROKE", "COPY THIS GLYPH", "PASTE THE COPY HERE", "MIRROR LEFT TO RIGHT",
     "MIRROR TOP TO BOTTOM", "MOVE THE WHOLE GLYPH", "SET ITS WIDTH IN TEXT", "EMPTY THIS GLYPH",
-    "COPY IN A RELATED GLYPH", 0, "BACK TO YOUR FONTS"};
+    "COPY IN A RELATED GLYPH", 0, "PICK THE INK COLORS", "BACK TO YOUR FONTS"};
 
 static uint8_t current = 'A' - FIRST_CODE;   // glyph index (code - 32), never 95 (code 127)
-static uint8_t glyph[8];                     // the glyph being drawn (written to the save as it changes)
+static uint8_t glyph[8];                     // the glyph being drawn: its shape (inks 1 and 2)
+static uint8_t plane[8];                     // ... and its colour bits (inks 2 and 3)
+static uint8_t ink = 1, p2_ink = 1;          // the ink each player paints with (1-3)
+static uint8_t inks_sel;                     // the INKS menu's chosen ink (0-2)
 static uint8_t dirty, guide = 1, select_combo, stroke_pending;
 static uint8_t cx = 1, cy = 1, paint, msg_timer, ed_mode, menu_sel;
 uint8_t editor_p2;                           // player 2 is drawing too
 static uint8_t p2x = 6, p2y = 6, p2_paint;
 static uint8_t strip_page;
 static uint8_t undo_top, undo_count;
-#define UNDO_ROW(k) (screen_ram + (uint8_t)(k) * 8)   // undo step k of UNDO_MAX, in the screen's RAM (deluxe.h)
-static uint8_t clip[8], has_clip;
+#define UNDO_ROW(k) (screen_ram + (uint8_t)(k) * 16)  // undo step k: shape, plane (the screen's RAM, deluxe.h)
+static uint8_t clip[16], has_clip;
 // the state each canvas cell shows (0xFF: not drawn yet). GBDK sends screen writes through a buffer that
 // empties each frame, and the main loop waits while it's full: redrawing all 64 cells takes 8 frames, during
 // which buttons aren't read. So only the cells that change are sent.
-#define shown (screen_ram + UNDO_MAX * 8)       // [64]
+#define shown (screen_ram + UNDO_MAX * 16)      // [64]
 
 static void menu_draw_from(void);
 
@@ -84,11 +93,19 @@ static void strip_cell(uint8_t k, uint8_t *x, uint8_t *y) {
     *y = STRIP_Y + 2 * (k % 12);
 }
 
-// tile k of the strip: your glyph, or the guide in the light colour while it's undrawn
+// tile k of the strip: your glyph in its colours (the font's palette), or the guide in the light colour while
+// it's undrawn (the canvas palette)
 static void strip_glyph(uint8_t k, uint8_t i) {
     const uint8_t *rows = (i == current) ? glyph : active_slot()->glyphs[i];
-    uint8_t ink = rows[0] | rows[1] | rows[2] | rows[3] | rows[4] | rows[5] | rows[6] | rows[7];
-    tile_from(k, rows, ink ? 0 : template_rows(active_slot()->template_id, i));
+    uint8_t pl[8], x, y, any, r;
+    if (i == current) memcpy(pl, plane, 8);
+    else nsave_plane(nsave_active(), i, pl);
+    any = 0;
+    for (r = 0; r < 8; r++) any |= rows[r] | pl[r];
+    strip_cell(k, &x, &y);
+    set_bkg_attribute_xy_nes16x16((x + 1) >> 1, y >> 1, any ? PAL_FONT : PAL_INK);
+    if (any) tile_colour(k, rows, pl);
+    else tile_from(k, 0, template_rows(active_slot()->template_id, i));
 }
 
 // A new strip page is drawn one cell a frame (strip_step, from editor_update): a whole page is up to 48
@@ -127,19 +144,25 @@ static void place_strip_bars(void) {
 
 // ---- canvas ----
 
+// a pixel's ink: 0 off, 1 (the shape), 2 (inside it), 3 (outside it)
 static uint8_t pix(uint8_t x, uint8_t y) {
-    return (glyph[y] >> (7 - x)) & 1;
+    uint8_t shape = (glyph[y] >> (7 - x)) & 1, extra = (plane[y] >> (7 - x)) & 1;
+    return shape ? (extra ? 2 : 1) : (extra ? 3 : 0);
 }
 
+// shown states: 0 off, 1 guide, 2-4 inks 1-3. An inked cell is in the font's palette, the others the canvas's.
 static void draw_cell(uint8_t x, uint8_t y) {
     const uint8_t *g = guide ? template_rows(active_slot()->template_id, current) : 0;
-    uint8_t state, base, t[4];
-    if (pix(x, y)) state = CELL_INK;
+    uint8_t c = pix(x, y), state, was, base, t[4];
+    if (c) state = 1 + c;
     else if (g && ((g[y] >> (7 - x)) & 1)) state = CELL_GUIDE;
     else state = CELL_OFF;
-    if (shown[y * 8 + x] == state) return;
+    was = shown[y * 8 + x];
+    if (was == state) return;
     shown[y * 8 + x] = state;
-    base = TILE_CANVAS + state * 4;
+    if ((was >= 2 && was != 0xFF) != (state >= 2) || was == 0xFF)
+        set_bkg_attribute_xy_nes16x16(CANVAS_X / 2 + x, CANVAS_Y / 2 + y, state >= 2 ? PAL_FONT : PAL_INK);
+    base = state >= 2 ? TILE_COLOUR + (state - 2) * 4 : TILE_CANVAS + state * 4;
     t[0] = base; t[1] = base + 1; t[2] = base + 2; t[3] = base + 3;
     set_bkg_tiles(CANVAS_X + 2 * x, CANVAS_Y + 2 * y, 2, 2, t);
 }
@@ -189,7 +212,7 @@ static void draw_width(void) {
 }
 
 static void draw_preview(void) {
-    tile_from(PREVIEW_TILE, glyph, 0);
+    tile_colour(PREVIEW_TILE, glyph, plane);
     strip_glyph(pos_of(current) % STRIP_LEN, current);
     draw_width();
 }
@@ -218,7 +241,7 @@ static void draw_hints(void) {
         }
     } else if (ed_mode == MODE_NUDGE) hints("D-PAD:NUDGE  A:OK", "", "");
     else if (ed_mode == MODE_WIDTH) hints("<>:WIDTH B:AUTO A:OK", "", "");
-    else hints("A:INK B:RUB START:MENU", "SEL:GUIDE SEL+A:COLORS", "SEL<>:GLYPH SEL+B:UNDO");
+    else if (ed_mode != MODE_INKS) hints("A:DRAW B:RUB START:MENU", "SEL:GUIDE  SEL+UP:INK", "SEL<>:GLYPH SEL+B:UNDO");
 }
 
 static void message(const char *s) {
@@ -236,7 +259,7 @@ static void fail(const char *s) {   // a message for something that can't be don
 
 static void commit(void) {
     if (!dirty) return;
-    commit_glyph(current, glyph);
+    if (!commit_glyph(current, glyph, plane)) fail("COLOR STORE FULL");   // (the shape is saved anyway)
     dirty = 0;
 }
 
@@ -244,6 +267,7 @@ static void open_glyph(uint8_t i) {
     uint8_t page;
     current = i;
     memcpy(glyph, active_slot()->glyphs[i], 8);
+    nsave_plane(nsave_active(), i, plane);
     undo_count = 0;   // undo history belongs to one glyph
     page = pos_of(i) / STRIP_LEN;
     if (page != strip_page) {
@@ -267,6 +291,7 @@ static void step_glyph(int8_t dir) {
 
 static void snapshot(void) {
     memcpy(UNDO_ROW(undo_top), glyph, 8);
+    memcpy(UNDO_ROW(undo_top) + 8, plane, 8);
     undo_top = (undo_top + 1) & (UNDO_MAX - 1);
     if (undo_count < UNDO_MAX) undo_count++;
 }
@@ -287,20 +312,24 @@ static void undo(void) {
     undo_top = (undo_top - 1) & (UNDO_MAX - 1);
     undo_count--;
     memcpy(glyph, UNDO_ROW(undo_top), 8);
+    memcpy(plane, UNDO_ROW(undo_top) + 8, 8);
     glyph_changed();
     message("UNDONE");
 }
 
-static void set_pix(uint8_t x, uint8_t y, uint8_t v) {
+// set a pixel to ink c (0: off)
+static void set_pix(uint8_t x, uint8_t y, uint8_t c) {
     uint8_t bit = 0x80 >> x;
-    if (pix(x, y) == v) return;
+    if (pix(x, y) == c) return;
     if (stroke_pending) {
         snapshot();
         stroke_pending = 0;
     }
-    if (v) glyph[y] |= bit;
+    if (c == 1 || c == 2) glyph[y] |= bit;
     else glyph[y] &= ~bit;
-    sfx(v ? SFX_INK : SFX_ERASE);
+    if (c >= 2) plane[y] |= bit;
+    else plane[y] &= ~bit;
+    sfx(c ? SFX_INK : SFX_ERASE);
     dirty = 1;
     draw_cell(x, y);
     draw_preview();
@@ -308,35 +337,40 @@ static void set_pix(uint8_t x, uint8_t y, uint8_t v) {
 
 // ---- whole-glyph tools (the Game Boy game's, src/editor.c) ----
 
-static void flip_h(void) {
+// (each on 8 rows: the tools call them for the shape and the plane)
+static void flip_h_rows(uint8_t *g) {
     uint8_t r, b, out, i;
     for (r = 0; r < 8; r++) {
-        b = glyph[r];
+        b = g[r];
         out = 0;
         for (i = 0; i < 8; i++) {
             out = (out << 1) | (b & 1);
             b >>= 1;
         }
-        glyph[r] = out;
+        g[r] = out;
     }
 }
 
-static void flip_v(void) {
+static void flip_v_rows(uint8_t *g) {
     uint8_t r, t;
     for (r = 0; r < 4; r++) {
-        t = glyph[r];
-        glyph[r] = glyph[7 - r];
-        glyph[7 - r] = t;
+        t = g[r];
+        g[r] = g[7 - r];
+        g[7 - r] = t;
     }
 }
 
-static void nudge(uint8_t dir) {
+static void nudge_rows(uint8_t *g, uint8_t dir) {
     uint8_t r;
-    if (dir & J_LEFT) for (r = 0; r < 8; r++) glyph[r] <<= 1;
-    if (dir & J_RIGHT) for (r = 0; r < 8; r++) glyph[r] >>= 1;
-    if (dir & J_UP) { for (r = 0; r < 7; r++) glyph[r] = glyph[r + 1]; glyph[7] = 0; }
-    if (dir & J_DOWN) { for (r = 7; r > 0; r--) glyph[r] = glyph[r - 1]; glyph[0] = 0; }
+    if (dir & J_LEFT) for (r = 0; r < 8; r++) g[r] <<= 1;
+    if (dir & J_RIGHT) for (r = 0; r < 8; r++) g[r] >>= 1;
+    if (dir & J_UP) { for (r = 0; r < 7; r++) g[r] = g[r + 1]; g[7] = 0; }
+    if (dir & J_DOWN) { for (r = 7; r > 0; r--) g[r] = g[r - 1]; g[0] = 0; }
 }
+
+static void flip_h(void) { flip_h_rows(glyph); flip_h_rows(plane); }
+static void flip_v(void) { flip_v_rows(glyph); flip_v_rows(plane); }
+static void nudge(uint8_t dir) { nudge_rows(glyph, dir); nudge_rows(plane, dir); }
 
 // ---- width ed_mode ----
 
@@ -395,6 +429,94 @@ static void width_update(void) {
         draw_hints();
         place_cursor();
     }
+}
+
+// ---- inks: each ink's colour (the INKS menu item) ----
+//
+//  rows 23-25   > INK 1  [swatch]  AUTO      (Up/Down choose an ink, Left/Right its colour, A done)
+
+// NES colours to choose from: the greys, then each hue dark to light (AUTO, ink 1 only: the theme's ink)
+static const uint8_t ink_choices[] = {
+    INK_AUTO, 0x0F, 0x00, 0x10, 0x30,
+    0x01, 0x11, 0x21, 0x31, 0x02, 0x12, 0x22, 0x32, 0x03, 0x13, 0x23, 0x33, 0x04, 0x14, 0x24, 0x34,
+    0x05, 0x15, 0x25, 0x35, 0x06, 0x16, 0x26, 0x36, 0x07, 0x17, 0x27, 0x37, 0x08, 0x18, 0x28, 0x38,
+    0x09, 0x19, 0x29, 0x39, 0x0A, 0x1A, 0x2A, 0x3A, 0x0B, 0x1B, 0x2B, 0x3B, 0x0C, 0x1C, 0x2C, 0x3C};
+#define INK_CHOICES (sizeof ink_choices)
+#define SWATCH_X 16   // (a 16x16 colour area of its own: columns 16-17)
+
+static const char hex_digits[] = "0123456789ABCDEF";
+
+static void draw_ink_line(uint8_t k) {
+    uint8_t y = HINT_Y + k, c = nsave_ink(nsave_active(), k);
+    char v[4];
+    set_bkg_tile_xy(CANVAS_X, y, inks_sel == k ? TILE_UI('>') : TILE_BLANK);
+    text_pad(CANVAS_X + 1, y, "INK", 7);
+    set_bkg_tile_xy(CANVAS_X + 5, y, TILE_UI('1' + k));
+    set_bkg_tile_xy(SWATCH_X, y, SWATCH_TILE + k);
+    set_bkg_tile_xy(SWATCH_X + 1, y, TILE_BLANK);
+    v[0] = '$';
+    v[1] = hex_digits[c >> 4];
+    v[2] = hex_digits[c & 15];
+    v[3] = 0;
+    text_pad(SWATCH_X + 2, y, c == INK_AUTO ? "AUTO" : v, 14);   // (to the end of the hint line)
+}
+
+static void inks_attrs(uint8_t pal) {   // the swatches' areas: the font's palette while the inks are up
+    set_bkg_attribute_xy_nes16x16(SWATCH_X / 2, HINT_Y / 2, pal);
+    set_bkg_attribute_xy_nes16x16(SWATCH_X / 2, HINT_Y / 2 + 1, pal);
+}
+
+static void cursor_inks(void) {   // each player's cursor in the colour of the ink they paint with
+    cursor_ink(0, nsave_ink(nsave_active(), ink - 1));
+    cursor_ink(1, nsave_ink(nsave_active(), p2_ink - 1));
+}
+
+static void inks_open(void) {
+    uint8_t k;
+    ed_mode = MODE_INKS;
+    inks_sel = ink - 1;
+    inks_attrs(PAL_FONT);
+    for (k = 0; k < 3; k++) draw_ink_line(k);
+    text_pad(CANVAS_X, MSG_Y, "<>:COLOR A:OK", 16);
+    msg_timer = 0;
+}
+
+static void inks_update(void) {
+    uint8_t s = nsave_active(), k, c, i;
+    if (moves & (J_UP | J_DOWN)) {
+        k = inks_sel;
+        inks_sel = (moves & J_UP) ? (k ? k - 1 : 2) : (k + 1) % 3;
+        draw_ink_line(k);
+        draw_ink_line(inks_sel);
+        sfx(SFX_MOVE);
+    }
+    if (moves & (J_LEFT | J_RIGHT)) {
+        c = nsave_ink(s, inks_sel);
+        for (i = 0; i < INK_CHOICES && ink_choices[i] != c; i++) {}
+        if (i == INK_CHOICES) i = 1;
+        do {
+            if (moves & J_LEFT) i = i ? i - 1 : INK_CHOICES - 1;
+            else i = i + 1 < INK_CHOICES ? i + 1 : 0;
+        } while (inks_sel && ink_choices[i] == INK_AUTO);   // (AUTO is ink 1's alone)
+        nsave_set_ink(s, inks_sel, ink_choices[i]);
+        font_palette(s);
+        cursor_inks();
+        draw_ink_line(inks_sel);
+        sfx(SFX_MOVE);
+    }
+    if (pressed & (J_A | J_B | J_START)) {
+        sfx(SFX_OK);
+        ed_mode = MODE_DRAW;
+        inks_attrs(PAL_UI);
+        text_pad(CANVAS_X, MSG_Y, "", 16);
+        draw_hints();
+        place_cursor();
+    }
+}
+
+static void next_ink(uint8_t *k, uint8_t dir) {   // SELECT + Up/Down
+    *k = (dir & J_UP) ? (*k > 1 ? *k - 1 : 3) : (*k < 3 ? *k + 1 : 1);
+    cursor_inks();
 }
 
 // ---- menu (the right-hand column) ----
@@ -464,6 +586,7 @@ static uint8_t menu_update(void) {
         break;
     case M_COPY:
         memcpy(clip, glyph, 8);
+        memcpy(clip + 8, plane, 8);
         has_clip = 1;
         message("COPIED");
         break;
@@ -474,6 +597,7 @@ static uint8_t menu_update(void) {
         }
         snapshot();
         memcpy(glyph, clip, 8);
+        memcpy(plane, clip + 8, 8);
         glyph_changed();
         message("PASTED");
         break;
@@ -502,6 +626,7 @@ static uint8_t menu_update(void) {
     case M_CLEAR:
         snapshot();
         memset(glyph, 0, 8);
+        memset(plane, 0, 8);
         glyph_changed();
         message("CLEARED");
         break;
@@ -518,6 +643,7 @@ static uint8_t menu_update(void) {
         }
         snapshot();
         memcpy(glyph, active_slot()->glyphs[src], 8);
+        nsave_plane(nsave_active(), src, plane);
         if (from & 0x100) flip_h();
         if (from & 0x200) flip_v();
         glyph_changed();
@@ -531,6 +657,10 @@ static uint8_t menu_update(void) {
         strip_page = 0xFF;   // the undrawn glyphs in the strip show the guide too
         open_glyph(current);
         draw_hints();
+        return SCR_STAY;
+    case M_INKS:
+        menu_cursor();
+        inks_open();
         return SCR_STAY;
     case M_FONTS:
         commit();
@@ -562,6 +692,7 @@ static void p2_update(void) {
     }
     if (keys2 & J_SELECT) {
         if (pressed2 & J_B) undo();
+        if (moves2 & (J_UP | J_DOWN)) next_ink(&p2_ink, moves2);
         return;
     }
     if ((moves2 & J_LEFT) && p2x > 0) { p2x--; moved = 1; }
@@ -571,7 +702,7 @@ static void p2_update(void) {
     if (moved) place_cursor2();
     if (pressed2 & (J_A | J_B)) stroke_pending = 1;
     if (pressed2 & J_A) {
-        p2_paint = !pix(p2x, p2y);
+        p2_paint = pix(p2x, p2y) == p2_ink ? 0 : p2_ink;
         set_pix(p2x, p2y, p2_paint);
     } else if ((keys2 & J_A) && moved) {
         set_pix(p2x, p2y, p2_paint);
@@ -588,15 +719,15 @@ static const char *const screen_map[15] = {
     "2222222222222222",   // rows 2-3: title, font name
     "0101000000000000",   // the strip: reference characters UI, your glyphs ink
     "0101111111110000",   // rows 6-21: the canvas and its ticks; right, the reference character and code
-    "0101111111111000",   //   ... and the actual-size preview; below them the menu
+    "0101111111113000",   //   ... and the actual-size preview (the font's colours); below them the menu
     "0101111111110000",
     "0101111111110000",
     "0101111111110000",
     "0101111111110000",
     "0101111111110000",
     "0101111111110000",
-    "0101333333333333",   // rows 22-25: hints
-    "0101333333333333",
+    "0101000000000000",   // rows 22-25: hints (PAL_UI: the editor's PAL_FONT holds the font's inks)
+    "0101000000000000",
     "0101222222222222",   // rows 26-27: messages
     "0000000000000000",
 };
@@ -605,6 +736,10 @@ void editor_enter(void) BANKED {
     uint8_t i;
     FontSlot *s = active_slot();
     screen_begin();
+    screen_colors(screen_map);   // (first: the cells and the strip then set their own areas)
+    font_palette(nsave_active());
+    cursor_inks();
+    for (i = 0; i < 3; i++) tile_solid(SWATCH_TILE + i, i + 1);
     text(6, 2, "TYPE DESIGNER DELUXE");
     for (i = 0; i < 12 && s->name[i]; i++) set_bkg_tile_xy(1 + i, 3, TILE_UI(s->name[i]));
     if (nsave_status == SAVE_DAMAGED) text(20, 3, "SAVE CHECK!");
@@ -634,7 +769,7 @@ void editor_enter(void) BANKED {
     draw_hints();
     place_cursor();
     if (editor_p2) place_cursor2();
-    screen_end(screen_map);
+    screen_end(0);
 }
 
 uint8_t editor_update(void) BANKED {
@@ -643,6 +778,10 @@ uint8_t editor_update(void) BANKED {
     if (msg_timer && --msg_timer == 0) text_pad(CANVAS_X, MSG_Y, "", 16);
 
     if (ed_mode == MODE_MENU) return menu_update();
+    if (ed_mode == MODE_INKS) {
+        inks_update();
+        return SCR_STAY;
+    }
     if (ed_mode == MODE_WIDTH) {
         width_update();
         return SCR_STAY;
@@ -670,11 +809,19 @@ uint8_t editor_update(void) BANKED {
     }
     p2_update();
     if (keys & J_SELECT) {
-        if (moves & (J_LEFT | J_UP)) { step_glyph(-1); select_combo = 1; }
-        if (moves & (J_RIGHT | J_DOWN)) { step_glyph(1); select_combo = 1; }
+        if (moves & J_LEFT) { step_glyph(-1); select_combo = 1; }
+        if (moves & J_RIGHT) { step_glyph(1); select_combo = 1; }
+        if (moves & (J_UP | J_DOWN)) {
+            next_ink(&ink, moves);
+            message("INK");
+            set_bkg_tile_xy(CANVAS_X + 4, MSG_Y, TILE_UI('0' + ink));
+            select_combo = 1;
+        }
         if (pressed & J_B) { undo(); select_combo = 1; }
         if (pressed & J_A) {
             theme_step(1);
+            font_palette(nsave_active());   // (the theme reloaded every palette)
+            cursor_inks();
             message("COLORS");
             text(CANVAS_X + 7, MSG_Y, theme_name());
             select_combo = 1;
@@ -693,7 +840,7 @@ uint8_t editor_update(void) BANKED {
     if (moved) place_cursor();
     if (pressed & (J_A | J_B)) stroke_pending = 1;
     if (pressed & J_A) {
-        paint = !pix(cx, cy);
+        paint = pix(cx, cy) == ink ? 0 : ink;   // A again on the same ink rubs it out
         set_pix(cx, cy, paint);
     } else if ((keys & J_A) && moved) {
         set_pix(cx, cy, paint);

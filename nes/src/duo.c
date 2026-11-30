@@ -22,6 +22,8 @@
 //  P1 SELECT + START quits a timed game.
 //
 // In a timed round a glyph starts blank; at the end it's saved if it has ink, and left as it was if not.
+// Colour (src/save.h): the split screen shows any ink as ink and paints with ink 1, but keeps each glyph's
+// colour plane, so drawing here doesn't lose colour added in the editor.
 #include <string.h>
 #include "deluxe.h"
 
@@ -48,9 +50,12 @@ static const uint8_t can_x[2] = {4, 20};
 // per player
 static uint8_t slot[2], cur[2], cx[2], cy[2], paint[2], guide[2], dirty[2], stroke[2], combo[2];
 static uint8_t undo_top[2], undo_count[2], done[2];
-// in the screen's RAM (deluxe.h): each side's glyph [2][8], and its undo history [2][UNDO_MAX][8]
+// in the screen's RAM (deluxe.h): each side's glyph [2][8] and colour plane [2][8], and its undo history
+// [2][UNDO_MAX][16] (glyph, plane)
 #define GL(p) (screen_ram + (uint8_t)(p) * 8)
-#define UNDO_ROW(p, k) (screen_ram + 16 + (uint8_t)(p) * (UNDO_MAX * 8) + (uint8_t)(k) * 8)
+#define PL(p) (screen_ram + 16 + (uint8_t)(p) * 8)
+#define UNDO_ROW(p, k) (screen_ram + 32 + (uint8_t)(p) * (UNDO_MAX * 16) + (uint8_t)(k) * 16)
+#define SCRATCH (screen_ram + 160)   // [32]: rows being built (local arrays would each take RAM for good)
 // the game
 static uint8_t rnd, stars[2], counting, msg_timer;
 static uint16_t left, total;
@@ -91,13 +96,14 @@ static void message(const char *s) {
 
 // ---- drawing a side ----
 
-static uint8_t pix(uint8_t p, uint8_t x, uint8_t y) {
-    return (GL(p)[y] >> (7 - x)) & 1;
+static uint8_t pix(uint8_t p, uint8_t x, uint8_t y) {   // any ink
+    return ((GL(p)[y] | PL(p)[y]) >> (7 - x)) & 1;
 }
 
 static void draw_canvas(uint8_t p) {   // a row of 8 tiles at a time
     const uint8_t *g;
-    uint8_t x, y, row[8], state, grow[8];
+    uint8_t x, y, state;
+    uint8_t *row = SCRATCH, *grow = SCRATCH + 8;
     g = guide[p] ? template_rows(nsave_slot(slot[p])->template_id, cur[p]) : 0;
     if (g) memcpy(grow, g, 8);
     for (y = 0; y < 8; y++) {
@@ -122,7 +128,9 @@ static void draw_cell(uint8_t p, uint8_t x, uint8_t y) {
 
 static void draw_preview(uint8_t p) {
     FontSlot *s = nsave_slot(slot[p]);
-    tile_from(PREVIEW_TILE + p, GL(p), 0);
+    uint8_t *any = SCRATCH, r;
+    for (r = 0; r < 8; r++) any[r] = GL(p)[r] | PL(p)[r];
+    tile_from(PREVIEW_TILE + p, any, 0);
     text(can_x[p] + 2, PREVIEW_Y, "W");
     text_num(can_x[p] + 3, PREVIEW_Y, rows_width(GL(p), s->widths[cur[p]], s->space_width));
 }
@@ -157,8 +165,13 @@ static void draw_status(uint8_t p) {
 // open glyph i on side p (its saved drawing, or blank in a timed round)
 static void open_glyph(uint8_t p, uint8_t i) {
     cur[p] = i;
-    if (timed()) memset(GL(p), 0, 8);
-    else memcpy(GL(p), nsave_slot(slot[p])->glyphs[i], 8);
+    if (timed()) {
+        memset(GL(p), 0, 8);
+        memset(PL(p), 0, 8);
+    } else {
+        memcpy(GL(p), nsave_slot(slot[p])->glyphs[i], 8);
+        nsave_plane(slot[p], i, PL(p));
+    }
     undo_count[p] = 0;
     draw_header(p);
     draw_canvas(p);
@@ -167,12 +180,13 @@ static void open_glyph(uint8_t p, uint8_t i) {
 
 static void commit(uint8_t p) {
     if (!dirty[p]) return;
-    commit_glyph_to(slot[p], cur[p], GL(p));
+    if (!commit_glyph_to(slot[p], cur[p], GL(p), PL(p))) message("COLOR STORE FULL");
     dirty[p] = 0;
 }
 
 static void snapshot(uint8_t p) {
     memcpy(UNDO_ROW(p, undo_top[p]), GL(p), 8);
+    memcpy(UNDO_ROW(p, undo_top[p]) + 8, PL(p), 8);
     undo_top[p] = (undo_top[p] + 1) & (UNDO_MAX - 1);
     if (undo_count[p] < UNDO_MAX) undo_count[p]++;
 }
@@ -185,6 +199,7 @@ static void undo(uint8_t p) {
     undo_top[p] = (undo_top[p] - 1) & (UNDO_MAX - 1);
     undo_count[p]--;
     memcpy(GL(p), UNDO_ROW(p, undo_top[p]), 8);
+    memcpy(PL(p), UNDO_ROW(p, undo_top[p]) + 8, 8);
     dirty[p] = 1;
     draw_canvas(p);
     draw_preview(p);
@@ -199,8 +214,9 @@ static void set_pix(uint8_t p, uint8_t x, uint8_t y, uint8_t v) {
         snapshot(p);
         stroke[p] = 0;
     }
-    if (v) GL(p)[y] |= bit;
+    if (v) GL(p)[y] |= bit;   // ink 1
     else GL(p)[y] &= ~bit;
+    PL(p)[y] &= ~bit;
     sfx(v ? SFX_INK : SFX_ERASE);
     dirty[p] = 1;
     draw_cell(p, x, y);
@@ -208,8 +224,9 @@ static void set_pix(uint8_t p, uint8_t x, uint8_t y, uint8_t v) {
 }
 
 static uint8_t has_ink(uint8_t p) {
-    uint8_t *g = GL(p);
-    return g[0] | g[1] | g[2] | g[3] | g[4] | g[5] | g[6] | g[7];
+    uint8_t r, any = 0;
+    for (r = 0; r < 8; r++) any |= GL(p)[r] | PL(p)[r];
+    return any;
 }
 
 // SIDE BY SIDE: previous / next glyph in code order (127 skipped)
@@ -274,6 +291,7 @@ static void round_start(void) {
         if (two_mode == MODE_RELAY && !active(p) && rnd) {   // waiting: the glyph just drawn on the other side
             cur[p] = two_list[rnd - 1];
             memcpy(GL(p), nsave_slot(slot[p])->glyphs[cur[p]], 8);
+            nsave_plane(slot[p], cur[p], PL(p));
             draw_header(p);
             draw_canvas(p);
             draw_preview(p);
@@ -397,7 +415,7 @@ static const char *const mode_titles[TWO_MODES] = {"", "SIDE BY SIDE", "HEAD TO 
 
 void duo_enter(void) BANKED {
     uint8_t p, i, x;
-    char name[13];
+    char *name = (char *)SCRATCH + 16;
     screen_begin();
     make_bar_tiles();
     x = (32 - strlen(mode_titles[two_mode])) / 2;

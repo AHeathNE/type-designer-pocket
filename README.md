@@ -180,7 +180,7 @@ Each template is a text file in `fonts/` that you can edit. It's converted to C 
 - **Fonts from SHARE (QR)** (`f/`). The page each code opens. It reads the code (`web/js/share.js`), keeps the parts in the phone's local storage until the font is whole, then shows it with the same exports as below. It needs the three guide fonts to rebuild the glyphs, which `tools/font2js.py` writes to `web/js/templates.js`.
 - **Your fonts.** Each slot shows its glyphs, a type-test box and a font name. The fonts come from the running game, refreshed whenever it saves, or from a `.sav` you drop in. Each slot exports as:
   - **GB Studio (.zip)**: the same PNG, JSON and how-to as `tools/sav2font.py`.
-  - **.otf**: one pixel is 125 units on a 1000-unit em, with the baseline under row 6. Each character sits at its real Unicode code point, so the symbols at 128–159 come out as ← ♥ ★ and so on. Glyph placement and widths match the GB Studio export. Pixels are traced into merged outlines, and undrawn characters are left out so apps fall back to another font.
+  - **.otf**: one pixel is 125 units on a 1000-unit em, with the baseline under row 6. Each character sits at its real Unicode code point, so the symbols at 128–159 come out as ← ♥ ★ and so on. Glyph placement and widths match the GB Studio export. Pixels are traced into merged outlines, and undrawn characters are left out so apps fall back to another font. A colour font from Type Designer Deluxe (the NES version) comes out as a colour `.otf` (COLR/CPAL), and its card shows it in colour: see `nes/README.md`.
 - **Checks.**
   - `tests/test_web.py` runs `web/js/save.js` and `otf.js` under Node and compares every glyph, width, outline area and line break with the Python tools. It also checks the controller mapping (`web/js/gamepad.js`) with a fake controller.
   - `tests/test_share.py` opens SHARE in the emulator, reads every code off the screen with a QR decoder (zxing-cpp, as a phone would), and checks that the website's decoder rebuilds exactly the font in the save.
@@ -261,6 +261,8 @@ The save holds a 16-byte header (which also keeps the design order, sound and co
 - a width setting for each glyph
 - 224 glyphs, 8 bytes each (one byte per row)
 - a CRC-16
+
+After the slots, Type Designer Deluxe (the NES version) keeps its colour pool: each font's ink colours and the colour planes of the glyphs that use them. The Game Boy game leaves it alone.
 
 [`tools/tdpsave.py`](tools/tdpsave.py) documents every byte. [`src/save.h`](src/save.h) must stay in step with it.
 

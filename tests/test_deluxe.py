@@ -11,12 +11,19 @@ from game import FONTS, ROOT, SANS, SHOTS, glyph_index
 import tdpsave  # noqa: E402
 
 NODE = shutil.which("node")
-OFF, GUIDE, INK = 0, 4, 8
+OFF, GUIDE = 0, 4
+INK, INK2, INK3 = 13, 17, 21   # the editor's colour cells (TILE_COLOUR - TILE_CANVAS + (ink - 1) * 4)
+DUO_INK = 8                    # the split screen shows any ink as ink
 UI, INK_PAL, ACCENT, HINT = 0, 1, 2, 3   # nes/src/deluxe.h PAL_
+FONT_PAL = 3                             # the editor's palette 3: the font's own inks
 # NES colour numbers (nes/src/ui.c themes): per palette, the paper then colours 1-3
 GREY_BKG = [0x30, 0x10, 0x00, 0x0F, 0x30, 0x10, 0x00, 0x0F, 0x30, 0x10, 0x00, 0x16, 0x30, 0x10, 0x00, 0x00]
 GREY_SPR = [0x30, 0x30, 0x00, 0x16, 0x30, 0x30, 0x00, 0x12]
 NIGHT_BKG = [0x0F, 0x00, 0x10, 0x30, 0x0F, 0x01, 0x11, 0x30, 0x0F, 0x00, 0x10, 0x2C, 0x0F, 0x00, 0x10, 0x10]
+# in the editor: palette 3 holds the font's inks (AUTO: the theme's ink), and each cursor is its ink's colour
+GREY_EDITOR = GREY_BKG[:12] + [0x30, 0x0F, 0x16, 0x21]
+GREY_EDITOR_SPR = [0x30, 0x30, 0x00, 0x0F, 0x30, 0x30, 0x00, 0x0F]
+NIGHT_EDITOR = NIGHT_BKG[:12] + [0x0F, 0x30, 0x16, 0x21]
 TEMPLATE_SERIF = 1
 
 
@@ -88,11 +95,12 @@ class Deluxe(unittest.TestCase):
         self.assertEqual(fresh["inkCell"], OFF)
         self.assertEqual(fresh["strip"], " 8·  D")          # the strip page holding A starts at 8
         # (from column 8 on: a leading space would mean text landed a column to the right)
-        self.assertEqual(fresh["hints"], ["A:INK B:RUB START:MENU", "SEL:GUIDE SEL+A:COLORS",
+        self.assertEqual(fresh["hints"], ["A:DRAW B:RUB START:MENU", "SEL:GUIDE  SEL+UP:INK",
                                           "SEL<>:GLYPH SEL+B:UNDO"])
         # the menu down the right, in columns 25-30 (0 and 31 are hidden on many TVs); A has no FROM source
         self.assertEqual([m.strip() for m in fresh["menu"]], ["UNDO", "COPY", "PASTE", "FLIP H", "FLIP V", "NUDGE",
-                                                              "WIDTH", "CLEAR", "FROM -", "GUIDE", "FONTS"])
+                                                              "WIDTH", "CLEAR", "FROM -", "GUIDE", "INKS",
+                                                              "FONTS"])
         self.assertTrue(all(len(m) <= 7 for m in fresh["menu"]))
 
     def test_draw_and_switch(self):
@@ -109,7 +117,7 @@ class Deluxe(unittest.TestCase):
         self.assertEqual(self.out["menuDown"]["hints"][1], "COPY THIS GLYPH")   # says what the choice does
         self.assertEqual(self.out["menuDown"]["second"], ">COPY")
         self.assertEqual(self.out["menuClosed"]["first"], " UNDO")
-        self.assertEqual(self.out["menuClosed"]["hints"][0], "A:INK B:RUB START:MENU")
+        self.assertEqual(self.out["menuClosed"]["hints"][0], "A:DRAW B:RUB START:MENU")
 
     def test_tools(self):
         # B has one pixel at (2,2); it's copied, pasted onto C, then C is turned about
@@ -120,7 +128,7 @@ class Deluxe(unittest.TestCase):
         self.assertEqual(self.out["flipV"], [GUIDE, INK])               # (5,2) -> (5,5); C's guide shows again
         self.assertEqual(self.out["undone"], {"msg": "UNDONE", "cells": [INK, GUIDE]})   # SELECT+B
         self.assertEqual(self.out["nudgeHint"], "D-PAD:NUDGE  A:OK")
-        self.assertEqual(self.out["nudged"], {"cells": [INK, GUIDE], "hint": "A:INK B:RUB START:MENU"})   # -> (4,2)
+        self.assertEqual(self.out["nudged"], {"cells": [INK, GUIDE], "hint": "A:DRAW B:RUB START:MENU"})   # -> (4,2)
         self.assertEqual(self.out["cleared"], {"msg": "CLEARED", "cell": OFF})
         self.assertEqual(self.out["menuUndo"], {"msg": "UNDONE", "cell": INK})
         self.assertEqual(self.out["fromFail"], "SOURCE NOT DRAWN")
@@ -134,7 +142,7 @@ class Deluxe(unittest.TestCase):
         wider = self.out["widthSet"]
         self.assertEqual(wider["width"], "W4*")   # * marks a fixed width
         self.assertEqual(wider["marks"], [111, 111 + 4 * 16])
-        self.assertEqual(self.out["widthDone"]["hint"], "A:INK B:RUB START:MENU")
+        self.assertEqual(self.out["widthDone"]["hint"], "A:DRAW B:RUB START:MENU")
         self.assertGreaterEqual(self.out["widthDone"]["marks"], 239)   # the lines are put away
 
     def test_guide_font(self):
@@ -147,18 +155,18 @@ class Deluxe(unittest.TestCase):
         # each part of the screen has its own palette (16x16 areas), with no spill between neighbours
         self.assertEqual(self.out["fresh"]["areas"], {
             "title": ACCENT, "stripRef": UI, "stripGlyph": INK_PAL, "stripRef2": UI, "stripGlyph2": INK_PAL,
-            "canvas": INK_PAL, "canvasEnd": INK_PAL, "tick": INK_PAL, "panelRef": UI, "preview": INK_PAL,
-            "width": UI, "menu": UI, "hint": HINT, "message": ACCENT, "belowStrip": UI})
+            "canvas": INK_PAL, "canvasEnd": INK_PAL, "tick": INK_PAL, "panelRef": UI, "preview": FONT_PAL,
+            "width": UI, "menu": UI, "hint": UI, "message": ACCENT, "belowStrip": UI})
         self.assertEqual(self.out["night"]["areas"], self.out["fresh"]["areas"])   # a theme only swaps colours
 
     def test_themes(self):
         pal = self.out["fresh"]["palettes"]   # a new save starts on theme 0, GREY
-        self.assertEqual(pal[:16], GREY_BKG)
-        self.assertEqual(pal[16:24], GREY_SPR)
+        self.assertEqual(pal[:16], GREY_EDITOR)
+        self.assertEqual(pal[16:24], GREY_EDITOR_SPR)
         self.assertEqual(self.out["green"], {"message": "COLORS GREEN", "paper": 0x39})
         night = self.out["night"]
         self.assertEqual(night["message"], "COLORS NIGHT")
-        self.assertEqual(night["palettes"][:16], NIGHT_BKG)
+        self.assertEqual(night["palettes"][:16], NIGHT_EDITOR)
         self.assertEqual(self.out["reboot"]["paper"], 0x0F)   # kept in the save
         self.assertEqual(self.out["wrapped"], {"message": "COLORS GREY", "paper": 0x30, "accent": 0x16})
 
@@ -222,7 +230,7 @@ class Deluxe(unittest.TestCase):
         self.assertTrue(all(y < 239 for y in side["cursors"]))   # both cursors showing
         drawn = self.out["sideDrawn"]
         self.assertEqual(drawn["glyphs"].split(), ["A", "#65", "B", "#66"])   # each side picks its own glyph
-        self.assertEqual((drawn["p1"], drawn["p2"]), ([INK], [INK]))
+        self.assertEqual((drawn["p1"], drawn["p2"]), ([DUO_INK], [DUO_INK]))
         self.assertEqual(self.out["sideUndo"], OFF)
         self.assertEqual(self.out["sideBack"].strip(), "2 PLAYERS")
 
@@ -274,7 +282,7 @@ class Deluxe(unittest.TestCase):
         self.assertEqual(second["status"].strip(), "YOUR GO")
         self.assertGreaterEqual(second["cursors"][0], 239)
         self.assertLess(second["cursors"][1], 239)
-        self.assertEqual(second["waiting"], INK)
+        self.assertEqual(second["waiting"], DUO_INK)
         self.assertEqual(self.out["relay3"].split(), ["C", "#67", "B", "#66"])
         self.assertEqual([r.strip() for r in self.out["relayResults"]],
                          ["RELAY", "ONE FONT BY TWO", "A·1     B·2     C·1"])   # the glyph, then who drew it
@@ -302,6 +310,57 @@ class Deluxe(unittest.TestCase):
         self.assertEqual(list(p2.glyphs[glyph_index("A")]), rows((2, 1)))
         self.assertEqual(list(p2.glyphs[glyph_index("B")]), rows((2, 1)))
         self.assertFalse(any(save.slots[2].has_ink(i) for i in range(tdpsave.GLYPHS)))
+
+    # ---- colour ----
+
+    def test_colour_drawing(self):
+        self.assertEqual(self.out["ink2"], {"msg": "INK 2", "cursor": 0x16})   # the cursor takes the ink's colour
+        self.assertEqual(self.out["ink3Cursor"], 0x21)
+        inked = self.out["inked"]
+        self.assertEqual(inked["cells"], [INK, INK2, INK3, INK3])
+        self.assertEqual(inked["attrs"], [FONT_PAL, FONT_PAL, INK_PAL])   # inked cells in the font's palette
+        self.assertEqual(inked["fontPal"], [0x30, 0x0F, 0x16, 0x21])      # paper, AUTO (GREY's ink), red, sky blue
+        self.assertEqual(inked["strip"], [INK_PAL, FONT_PAL])             # @ undrawn, A in colour
+        self.assertEqual(self.out["toggled"], GUIDE)   # A on the same ink rubs it out (Pocket Sans's A shows)
+
+    def test_inks_menu(self):
+        inks = self.out["inks"]
+        self.assertEqual(inks["lines"], [" INK 1  · AUTO", " INK 2  · $16", ">INK 3  · $21"])   # on the ink in use
+        self.assertEqual((inks["msg"], inks["swatch"]), ("<>:COLOR A:OK", FONT_PAL))
+        self.assertEqual(self.out["inkChanged"], {"line": ">INK 3  · $31", "fontPal": 0x31, "cursor": 0x31})
+        self.assertEqual(self.out["ink1Changed"], {"line": ">INK 1  · $3C", "fontPal": 0x3C})
+        self.assertEqual(self.out["inksClosed"], {"hint": "A:DRAW B:RUB START:MENU", "swatch": UI})
+
+    def test_colour_tools(self):
+        self.assertEqual(self.out["flipped"], [INK, INK2, INK3])     # FLIP H moves the colour too
+        self.assertEqual(self.out["unflipped"], [INK, INK2, INK3])
+        self.assertEqual(self.out["pastedColour"], [INK2, INK3])
+        self.assertEqual(self.out["poolAfterPaste"], 2)              # A and B have colour
+        self.assertEqual(self.out["poolAfterClear"], 1)              # CLEAR: B's entry goes
+        self.assertEqual(self.out["colourBack"], [INK2, INK3])       # and A's is read back from the pool
+
+    def test_colour_save(self):
+        save = tdpsave.parse(base64.b64decode(self.out["colourSram"]))
+        self.assertTrue(save.pool_ok)
+        self.assertEqual(save.stale, 0)
+        a = save.slots[0]
+        self.assertEqual(a.inks, [tdpsave.INK_AUTO, 0x16, 0x31])
+        self.assertEqual(list(a.glyphs[glyph_index("A")]), rows((1, 1), (2, 1)))   # the shape: inks 1 and 2
+        self.assertEqual(list(a.planes[glyph_index("A")]), rows((2, 1), (1, 2), (2, 2)))   # ink 2, ink 3 x2
+        self.assertEqual([a.ink(glyph_index("A"), x, 1) for x in range(3)], [0, 1, 2])
+        self.assertEqual([a.ink(glyph_index("A"), x, 2) for x in range(3)], [0, 3, 3])
+        self.assertNotIn(glyph_index("B"), a.planes)
+        self.assertFalse(a.has_ink(glyph_index("B")))
+        # SIDE BY SIDE drew (3,3) in ink 1 and kept the colour
+        side = tdpsave.parse(base64.b64decode(self.out["sideSram"])).slots[0]
+        self.assertEqual(self.out["sideShows"], DUO_INK)
+        self.assertEqual(list(side.glyphs[glyph_index("A")]), rows((1, 1), (2, 1), (3, 3)))
+        self.assertEqual(list(side.planes[glyph_index("A")]), rows((2, 1), (1, 2), (2, 2)))
+        # a new font forgets the slot's colour, and its inks go back to the defaults
+        new = tdpsave.parse(base64.b64decode(self.out["newSram"]))
+        self.assertTrue(new.pool_ok)
+        self.assertEqual(new.slots[0].planes, {})
+        self.assertEqual(new.slots[0].inks, tdpsave.DEFAULT_INKS)
 
     def test_rom_fits(self):
         # nes_header.py refuses a ROM whose code ran past its bank (the linker doesn't)

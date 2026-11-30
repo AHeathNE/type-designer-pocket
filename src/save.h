@@ -35,6 +35,33 @@ typedef struct {
     uint16_t crc;         // CRC-16/CCITT-FALSE of everything above
 } FontSlot;               // 2060 bytes
 
+// Colour (Type Designer Deluxe on the NES): a pool after the slots, which the Game Boy game leaves alone.
+// A pixel is off, ink 1 (the shape), ink 2 (a second colour inside the shape) or ink 3 (outside it: a
+// shadow, an outline). The slot's glyph rows stay the shape (inks 1 and 2), so everything that reads the
+// one-bit font still works; a colour glyph adds a plane, set for inks 2 and 3. Planes are kept in the pool
+// only for glyphs that use them, sorted by slot then glyph, each with a check of the shape it was drawn on: if
+// the shape changes elsewhere (the Game Boy game), the plane is stale and ignored. See tools/tdpsave.py.
+#define POOL_OFFSET 0x1840   // 16 + 3 * 2064
+#define POOL_SIZE 1984       // to the end of the 8 KB
+#define POOL_ENTRY 11
+#define POOL_MAX ((POOL_SIZE - sizeof(PoolHeader) - 2) / POOL_ENTRY)   // 178 glyphs
+#define INK_AUTO 0xFF        // ink 1's colour: the screen's own ink (exported as black)
+
+typedef struct {
+    char magic[4];        // "TDPC"
+    uint8_t version;      // 1
+    uint8_t count;        // entries in use
+    uint8_t inks[SLOT_COUNT][3];   // each font's ink colours, as NES colour numbers (INK_AUTO for ink 1)
+    uint8_t reserved;
+} PoolHeader;             // 16 bytes, then the entries; a CRC-16 of everything before it in the last 2 bytes
+
+typedef struct {
+    uint8_t slot;
+    uint8_t glyph;
+    uint8_t check;        // the glyph's rows' CRC-16, high byte XOR low byte, when the plane was saved
+    uint8_t plane[8];     // bit set: ink 2 (inside the shape) or ink 3 (outside it)
+} PoolEntry;              // 11 bytes
+
 #define SAVE_OK 0
 #define SAVE_NEW 1        // no save found, formatted a fresh one
 #define SAVE_DAMAGED 2    // a checksum failed; data kept as-is, never wiped

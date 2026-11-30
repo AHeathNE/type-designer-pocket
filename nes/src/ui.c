@@ -59,6 +59,22 @@ void theme_apply(void) {
     set_sprite_palette(0, 2, spr);
 }
 
+uint8_t ink_colour(uint8_t c) {
+    return c == INK_AUTO ? theme()->bkg[PAL_INK][2] : c;
+}
+
+void font_palette(uint8_t slot) {
+    palette_color_t p[4];
+    uint8_t k;
+    p[0] = theme()->paper;
+    for (k = 0; k < 3; k++) p[1 + k] = ink_colour(nsave_ink(slot, k));
+    set_bkg_palette(PAL_FONT, 1, p);
+}
+
+void cursor_ink(uint8_t p, uint8_t c) {
+    set_sprite_palette_entry(p, 3, ink_colour(c));
+}
+
 void theme_step(int8_t dir) {
     uint8_t t = nsave_theme();
     if (t >= THEME_COUNT) t = 0;
@@ -133,12 +149,13 @@ uint8_t rows_left(const uint8_t *rows) {
 void screen_begin(void) {
     uint8_t i;
     DISPLAY_OFF;
+    theme_apply();   // (the editor puts the font's inks in PAL_FONT and its ink in the cursors)
     for (i = 0; i < 40; i++) hide_sprite(i);
     fill_bkg_rect(0, 0, 32, 30, TILE_BLANK);
 }
 
 void screen_end(const char *const *map) {
-    screen_colors(map);
+    if (map) screen_colors(map);
     SHOW_BKG;
     SHOW_SPRITES;
     DISPLAY_ON;
@@ -152,8 +169,32 @@ static void px(uint8_t *t, uint8_t x, uint8_t y, uint8_t c) {
     if (c & 2) t[y * 2 + 1] |= bit;
 }
 
+// One tile's worth of bytes, shared by everything here that builds tiles (SDCC gives each function's local
+// arrays RAM of their own for good, and the NES has 2 KB)
+static uint8_t t[16];
+
+// A colour glyph's tile: ink 1 (shape, no plane bit) colour 1, ink 2 (shape and plane) colour 2, ink 3 (plane
+// only) colour 3. In the low and high bit planes of the tile: low = rows XOR plane, high = plane.
+void tile_colour(uint8_t tile, const uint8_t *rows, const uint8_t *plane) {
+    uint8_t r;
+    for (r = 0; r < 8; r++) {
+        t[r * 2] = rows[r] ^ plane[r];
+        t[r * 2 + 1] = plane[r];
+    }
+    set_bkg_data(tile, 1, t);
+}
+
+void tile_solid(uint8_t tile, uint8_t colour) {
+    uint8_t r;
+    for (r = 0; r < 8; r++) {
+        t[r * 2] = (colour & 1) ? 0xFF : 0;
+        t[r * 2 + 1] = (colour & 2) ? 0xFF : 0;
+    }
+    set_bkg_data(tile, 1, t);
+}
+
 void tile_from(uint8_t tile, const uint8_t *ink, const uint8_t *guide) {
-    uint8_t t[16], r, k, g;
+    uint8_t r, k, g;
     for (r = 0; r < 8; r++) {
         k = ink ? ink[r] : 0;
         g = guide ? guide[r] : 0;
@@ -166,7 +207,7 @@ void tile_from(uint8_t tile, const uint8_t *ink, const uint8_t *guide) {
 static void make_tiles(void) {
     static const uint8_t fill[3] = {0, 1, 3};   // off, guide, ink
     static const uint8_t line[3] = {1, 2, 2};   // grid lines along the top and left of each pixel
-    uint8_t t[16], s, corner, x, y, c;
+    uint8_t s, corner, x, y, c;
     for (s = 0; s < 3; s++) {
         for (corner = 0; corner < 4; corner++) {   // 0 TL, 1 TR, 2 BL, 3 BR
             memset(t, 0, sizeof t);
@@ -182,6 +223,16 @@ static void make_tiles(void) {
     memset(t, 0, sizeof t);
     for (x = 2; x < 8; x++) px(t, x, 0, 3);
     set_bkg_data(TILE_TICK, 1, t);
+    // colour cells (the font's palette): ink k fills them, the grid lines are the paper
+    for (s = 1; s <= 3; s++) {
+        for (corner = 0; corner < 4; corner++) {
+            memset(t, 0, sizeof t);
+            for (y = 0; y < 8; y++)
+                for (x = 0; x < 8; x++)
+                    if (!((y == 0 && corner < 2) || (x == 0 && (corner & 1) == 0))) px(t, x, y, s);
+            set_bkg_data(TILE_COLOUR + (s - 1) * 4 + corner, 1, t);
+        }
+    }
     // sprites: the cursor corner (black L, white inner L) and the strip's selection bar
     memset(t, 0, sizeof t);
     for (x = 0; x < 5; x++) { px(t, x, 0, 3); px(t, 0, x, 3); }
@@ -200,7 +251,7 @@ static void make_tiles(void) {
 }
 
 void ui_init(void) {
-    uint8_t t[16], i, r;
+    uint8_t i, r;
     const uint8_t *g;
     theme_apply();
     for (i = 0; i < 95; i++) {   // the UI font: ink in colour 3

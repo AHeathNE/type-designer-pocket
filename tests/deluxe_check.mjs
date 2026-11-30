@@ -4,10 +4,11 @@ import { Cart } from "./nes_game.mjs";
 
 const [rom, shots] = process.argv.slice(2);
 const out = {};
-const CELL = (c, x, y) => c.tile(8 + 2 * x, 6 + 2 * y) - 224;   // canvas state: 0 off, 4 guide, 8 ink
+const CELL = (c, x, y) => c.tile(8 + 2 * x, 6 + 2 * y) - 224;   // canvas state: 0 off, 4 guide, 13/17/21 inks 1-3
 const MSG = (c) => c.text(27).slice(8);                         // the editor's message line
 const HINTS = (c) => [23, 24, 25].map((y) => c.text(y).slice(8));   // (the strip shares the rows)
 const MENU = (c, i) => c.text(10 + i).slice(24);                // menu item i, with its > column
+const CATTR = (c, x, y) => c.attr(4 + x, 3 + y);                    // a canvas cell's palette
 const OAM_X = (c, n) => c.nes.ppu.spriteMem[n * 4 + 3];
 // the palette of named 16x16 areas: [x, y] in areas
 const AREAS = { title: [5, 1], stripRef: [0, 2], stripGlyph: [1, 2], stripRef2: [2, 7], stripGlyph2: [3, 7],
@@ -20,8 +21,8 @@ const menu = (c, i) => {
   for (let k = 0; k < i; k++) c.press("down");
   c.press("a");
 };
-const [M_UNDO, M_COPY, M_PASTE, M_FLIPH, M_FLIPV, M_NUDGE, M_WIDTH, M_CLEAR, M_FROM, M_GUIDE, M_FONTS] =
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const [M_UNDO, M_COPY, M_PASTE, M_FLIPH, M_FLIPV, M_NUDGE, M_WIDTH, M_CLEAR, M_FROM, M_GUIDE, M_INKS, M_FONTS] =
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 // ---- title ----
 let c = new Cart(rom);
@@ -49,7 +50,7 @@ c.go("a");
 // ---- editor: drawing ----
 out.fresh = { title: c.text(2), name: c.text(3), header: c.text(6), hints: HINTS(c), strip: c.text(5),
               guideCell: CELL(c, 2, 1), inkCell: CELL(c, 1, 1), areas: areas(c), palettes: c.palettes(),
-              menu: Array.from({ length: 11 }, (_, i) => MENU(c, i)) };
+              menu: Array.from({ length: 12 }, (_, i) => MENU(c, i)) };
 c.png(`${shots}/deluxe-fresh.png`);
 c.press("a");                       // ink at (1,1)
 c.press("right");
@@ -264,6 +265,77 @@ out.p2Undo = { cell: CELL(c, 4, 7), kept: CELL(c, 4, 6), msg: MSG(c) };
 menu(c, M_FONTS);
 c.frames(45);
 out.twoSram = Buffer.from(c.sram()).toString("base64");
+
+// ---- colour ----
+c = new Cart(rom);
+c.go("start");
+c.go("a");                          // FONT 1, A
+c.press("a");                       // ink 1 at (1,1)
+c.press("right");
+c.combo("select", "down");          // ink 2
+out.ink2 = { msg: MSG(c), cursor: c.palettes()[16 + 3] };
+c.press("a");                       // (2,1)
+c.combo("select", "down");          // ink 3
+out.ink3Cursor = c.palettes()[16 + 3];
+c.press("down");
+c.press("a");                       // (2,2)
+c.press("left");
+c.press("a");                       // (1,2)
+out.inked = { cells: [CELL(c, 1, 1), CELL(c, 2, 1), CELL(c, 2, 2), CELL(c, 1, 2)],
+              attrs: [CATTR(c, 1, 1), CATTR(c, 2, 2), CATTR(c, 0, 0)], fontPal: c.palettes().slice(12, 16),
+              strip: [c.attr(1, 10), c.attr(1, 11)] };   // @ (undrawn, row 21) in the canvas palette, A (row 23) the font's
+c.press("a");                       // A on ink 3 again: rubbed out
+out.toggled = CELL(c, 1, 2);
+c.press("a");                       // and back
+c.png(`${shots}/deluxe-colour.png`);
+menu(c, M_INKS);
+out.inks = { lines: [23, 24, 25].map((y) => c.text(y).slice(8)), msg: MSG(c), swatch: c.attr(8, 11) };
+c.press("right");                   // ink 3: $21 -> $31
+out.inkChanged = { line: c.text(25).slice(8), fontPal: c.palettes()[15], cursor: c.palettes()[19] };
+c.press("up");
+c.press("up");                      // ink 1
+c.press("left");                    // AUTO -> round to the last colour, $3C
+out.ink1Changed = { line: c.text(23).slice(8), fontPal: c.palettes()[13] };
+c.press("right");                   // back to AUTO
+c.press("a");
+out.inksClosed = { hint: HINTS(c)[0], swatch: c.attr(8, 11) };
+menu(c, M_FLIPH);
+out.flipped = [CELL(c, 6, 1), CELL(c, 5, 1), CELL(c, 5, 2)];   // (1,1) -> (6,1), (2,1) ink 2 -> (5,1), (2,2) ink 3 -> (5,2)
+c.combo("select", "b");             // undo
+out.unflipped = [CELL(c, 1, 1), CELL(c, 2, 1), CELL(c, 2, 2)];
+menu(c, M_COPY);
+c.combo("select", "right");         // B
+menu(c, M_PASTE);
+out.pastedColour = [CELL(c, 2, 1), CELL(c, 1, 2)];
+c.frames(30);
+out.poolAfterPaste = c.sram()[0x1845];
+menu(c, M_CLEAR);
+c.frames(30);
+out.poolAfterClear = c.sram()[0x1845];
+c.combo("select", "left");          // A again
+out.colourBack = [CELL(c, 2, 1), CELL(c, 2, 2)];
+menu(c, M_FONTS);
+c.frames(45);
+out.colourSram = Buffer.from(c.sram()).toString("base64");
+// SIDE BY SIDE draws on A in ink 1, and keeps its colour
+c.go("select");
+c.go("a");
+for (let i = 0; i < 2; i++) c.press("right");
+for (let i = 0; i < 2; i++) c.press("down");
+c.press("a");                       // P1: (3,3)
+out.sideShows = c.tile(4 + 2, 8 + 1) - 224;   // A's ink 2 pixel shows as ink
+c.go("start");
+c.frames(30);
+out.sideSram = Buffer.from(c.sram()).toString("base64");
+// a new font in slot 1 forgets its colour
+c.go("b");                          // fonts
+c.go("start");                      // NEW FONT (slot 1)
+c.press("a");                       // it has a font: ERASE?
+c.go("a");                          // yes
+c.frames(20);
+menu(c, M_FONTS);
+c.frames(45);
+out.newSram = Buffer.from(c.sram()).toString("base64");
 
 // ---- sound ----
 c = new Cart(rom, null, { sound: true });

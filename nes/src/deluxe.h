@@ -17,10 +17,12 @@
 //   128-222  UI text in Pocket Sans (code c at 128 + c - 32; 128 is blank)
 //   224-235  canvas cells: state * 4 + corner
 //   236      guide tick
+//   237-248  colour canvas cells, in the font's palette: (ink - 1) * 4 + corner
 #define TILE_UI(c) (128u + (uint8_t)(c) - 32u)
 #define TILE_BLANK 128u
 #define TILE_CANVAS 224u
 #define TILE_TICK 236u
+#define TILE_COLOUR 237u
 #define CELL_OFF 0
 #define CELL_GUIDE 1
 #define CELL_INK 2
@@ -30,6 +32,7 @@
 #define PAL_INK 1      // your drawing: the canvas, the strip's glyphs, the actual-size preview
 #define PAL_ACCENT 2   // the title, the font name and messages
 #define PAL_HINT 3     // the button hints
+#define PAL_FONT 3     // in the editor: the font's own three ink colours (the hints use PAL_UI there)
 
 // Sprite tiles
 #define SPR_CORNER 0
@@ -104,8 +107,14 @@ void nsave_seal_slot(uint8_t i);    // ... or slot i
 void nsave_tick(void);              // once a frame: carry on re-sealing
 void nsave_flush(void);             // finish re-sealing now
 uint8_t slot_has_ink(uint8_t i);
-void commit_glyph(uint8_t i, const uint8_t *rows);   // write glyph i into the active slot and re-seal it
-void commit_glyph_to(uint8_t slot, uint8_t i, const uint8_t *rows);   // ... into any slot
+// write glyph i (its rows and colour plane, which may be 0 for none) into the active slot or any slot, and
+// re-seal it: 0 if the colour didn't fit (the pool is full; the rows are written anyway)
+uint8_t commit_glyph(uint8_t i, const uint8_t *rows, const uint8_t *plane);
+uint8_t commit_glyph_to(uint8_t slot, uint8_t i, const uint8_t *rows, const uint8_t *plane);
+uint8_t nsave_plane(uint8_t slot, uint8_t glyph, uint8_t *out);   // its colour plane (0s and 0 if none)
+uint8_t nsave_ink(uint8_t slot, uint8_t k);                      // ink k (0-2)'s NES colour, or INK_AUTO
+void nsave_set_ink(uint8_t slot, uint8_t k, uint8_t colour);
+uint8_t nsave_pool_used(void);                                   // colour glyphs kept, of POOL_MAX
 uint8_t nsave_theme(void);
 void nsave_set_theme(uint8_t t);   // written to the header straight away
 uint8_t nsave_sound(void);         // 1: on
@@ -114,11 +123,13 @@ void nsave_set_sound(uint8_t on);
 // ---- screen (ui.c) ----
 void ui_init(void);
 void screen_begin(void);                    // display off, screen cleared, sprites hidden
-void screen_end(const char *const *map);    // colours (see screen_colors), display on
+void screen_end(const char *const *map);    // colours (see screen_colors; 0: already set), display on
 void text(uint8_t x, uint8_t y, const char *s);
 void text_pad(uint8_t x, uint8_t y, const char *s, uint8_t width);
 void text_num(uint8_t x, uint8_t y, uint8_t n);   // up to 3 digits, padded with spaces to 3
 void tile_from(uint8_t tile, const uint8_t *ink, const uint8_t *guide);   // either may be 0
+void tile_colour(uint8_t tile, const uint8_t *rows, const uint8_t *plane);  // a colour glyph: inks 1-3 as colours 1-3
+void tile_solid(uint8_t tile, uint8_t colour);                             // every pixel colour 0-3
 uint8_t ref_tile(uint8_t i, uint8_t spare);   // character i in Pocket Sans: a UI tile, or drawn into spare
 const uint8_t *template_rows(uint8_t tmpl, uint8_t i);   // a template font's glyph i (a copy, valid until
                                                          // the next call), or 0 (no guide)
@@ -127,6 +138,9 @@ uint8_t template_next(uint8_t tmpl);        // SANS, SERIF, 8X8, none, round aga
 uint8_t rows_width(const uint8_t *rows, uint8_t width_setting, uint8_t space);   // GB Studio's width
 uint8_t rows_left(const uint8_t *rows);     // the first inked column (1 when empty)
 void theme_apply(void);                 // load the saved theme's palettes
+uint8_t ink_colour(uint8_t c);          // a font ink's NES colour, INK_AUTO as the theme's ink
+void font_palette(uint8_t slot);        // PAL_FONT: the font's inks
+void cursor_ink(uint8_t p, uint8_t c);  // player p's cursor (sprite palette p) in NES colour c (or INK_AUTO)
 void theme_step(int8_t dir);            // next (1) or previous (-1) theme, saved
 const char *theme_name(void);
 void screen_colors(const char *const *rows);   // 15 rows of 16 digits: the palette of each 16x16 area
