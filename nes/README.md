@@ -3,39 +3,49 @@
 The NES version of Type Designer Pocket: a bigger screen (the glyphs down the side, the drawing in the middle)
 and, coming, two players. It shares the save format, so the website and `tools/sav2font.py` read its saves unchanged.
 
-Status: **first slice playable.** The editor runs (`src/`): the glyph strip down the left side, the canvas in
-the middle, the reference character, width and an actual-size preview on the right. Player 1 draws; leaving a
-glyph or pressing START saves it in the shared format. `tests/test_deluxe.py` plays it headless in jsnes and
+Status: **D2, caught up with the Game Boy game's editor.** A title screen (sound and colours), the fonts
+screen (three save slots, each with its A-Z shown), a new-font screen (a guide, empty or a copy of it) and the
+editor with the Game Boy game's whole START menu. `tests/test_deluxe.py` plays all of it headless in jsnes and
 reads the save back with `tools/tdpsave.py`. The feasibility spike that came first is in `spike/`.
 
-**Colour (D1):** the screen uses all four of the NES's background palettes: one for text, one for your drawing
-(the canvas, the glyphs in the strip and the actual-size preview), one for the title and messages and one for
-the hints. Six themes, picked with SELECT + A and kept in the save: GREY, GREEN, PAPER, NIGHT (the Game Boy
-Color themes' names, in NES colours), BLUEPRINT and CANDY. Each also colours the cursor, and has a second
-cursor colour ready for player 2.
+| Screen | Does |
+| --- | --- |
+| Title | Up/Down choose SOUND or COLORS, Left/Right (or A) change it; START goes on |
+| Fonts | Up/Down choose a slot; A opens it, START makes a new font in it, B goes back to the title |
+| New font | GUIDE: Pocket Sans, Pocket Serif, Classic 8x8 or none; START: empty (trace over the guide) or a copy of it. A creates (asking first if the slot has a font), B cancels |
 
-| Player 1 | Does |
+| Editor | Does |
 | --- | --- |
 | D-pad | Move the cursor (hold to repeat) |
 | A | Paint (toggles; hold and move to keep painting) |
-| B | Erase |
+| B | Erase (hold and move to keep erasing) |
 | SELECT (tap) | Guide on/off |
 | SELECT + a direction | Previous / next glyph (codes 32-126, then 128-255) |
+| SELECT + B | Undo |
 | SELECT + A | Next colour theme |
-| START | Save |
+| START | The menu, down the right-hand side: UNDO (16 steps per glyph, a stroke at a time), COPY, PASTE, FLIP H, FLIP V, NUDGE (the d-pad moves the glyph, A when done), WIDTH (Left/Right a fixed GB Studio width, B automatic; dashed lines show where the glyph starts and where the next one begins, and a fixed width shows as `W5*`), CLEAR, FROM (start from a related glyph, shown beside it, as in the Game Boy game: `src/from.h` is shared), GUIDE (cycle the guide font) and FONTS. The hint lines say what the chosen item does |
 
-**Next slices:** D2 catches up with the Game Boy game (font slots, undo, copy/paste, flips, width, sound, a
-title screen, a try on the Miyoo); D3 the second player; D4 colour fonts (glyphs with two or three inks, an
-extra bit per pixel, with the one-bit shape kept so everything that reads saves today still works); D5 playing
-it on the website.
+Everything is saved as you go: a stroke when A and B are both up, a tool when it's done. Sound is the Game
+Boy game's effects on the NES's pulse and noise channels (`src/sound.c`).
+
+**Colour (D1):** the screen uses all four of the NES's background palettes: one for text, one for your drawing
+(the canvas, the glyphs in the strip and the actual-size preview, each font's A-Z), one for the title and
+messages and one for the hints. Six themes, picked on the title screen or with SELECT + A, and kept in the
+save: GREY, GREEN, PAPER, NIGHT (the Game Boy Color themes' names, in NES colours), BLUEPRINT and CANDY. Each
+also colours the cursor, and has a second cursor colour ready for player 2.
+
+**Next slices:** D3 the second player; D4 colour fonts (glyphs with two or three inks, an extra bit per pixel,
+with the one-bit shape kept so everything that reads saves today still works); D5 playing it on the website.
+Still to do from D2: trying it on the Miyoo Mini (FCEUmm). Not ported: design orders, LEARN, the challenge, the
+type test and SHARE.
 
 ## Colour on the NES
 
 The NES shows 13 background colours at once: four palettes of three colours plus one paper colour they all
 share (and four more palettes for sprites). A palette is picked per 16x16 pixel area, which is why the screen
 is laid out on a 2-tile grid: each canvas pixel is exactly one area, and the strip's reference characters and
-your glyphs sit in different areas (columns 1-2 and 5-6). `screen_map` in `src/main.c` draws the layout as one
-digit per area.
+your glyphs sit in different areas (columns 1-2 and 5-6). Each screen has a `screen_map` (in `src/editor.c`,
+`src/title.c`, `src/slots.c`) that draws its layout as one digit per area.
 
 The attribute table packs four areas into a byte. GBDK's `set_bkg_attributes_nes16x16` takes that packed form
 and scrambles areas when a write starts on an odd area, so `screen_colors()` in `src/ui.c` builds the whole
@@ -43,10 +53,28 @@ table and sends it in one aligned call. (`set_bkg_attribute_xy_nes16x16` sets on
 
 ## Banks
 
-UNROM has a fixed 16 KB bank at `$C000` (all the code) and a switchable one at `$8000`. The three template
-fonts (5.4 KB) live in switchable bank 0 (`FONT_BANK` in the `Makefile`), which `ui_init()` maps in and leaves
-there, since nothing else is banked yet. The linker doesn't stop when the fixed bank overflows; it writes a ROM
-that crashes. So `tools/nes_header.py` reads the link map and refuses a ROM whose code or data ran past its bank.
+UNROM has a fixed 16 KB bank at `$C000` and a switchable one at `$8000`. The fixed bank holds what every
+screen uses (`main.c`, `ui.c`, `nsave.c`, `sound.c`); switchable bank 0 holds the three template fonts (5.4 KB)
+and the screens (`editor.c`, `title.c`, `slots.c`, each `#pragma bank 0`). `main()` maps bank 0 in at power-on
+and it stays there, since nothing else is banked, so calls into it are ordinary calls. At D2 bank 0 has about
+2.6 KB left and the fixed bank about 5 KB: the next big piece will need a second switchable bank and GBDK's
+`BANKED` calls (which switch banks through a trampoline), and data in that bank read only from code in it.
+
+The linker doesn't stop when a bank overflows; it writes a ROM that crashes. So `tools/nes_header.py` reads the
+link map and refuses a ROM whose code or data ran past its bank.
+
+## Keeping the buttons live
+
+GBDK sends screen writes through a buffer that empties in each vertical blank, about 40 bytes a frame, and a
+write waits while it's full. While it waits the game doesn't read the buttons, so a quick press can be lost.
+So the big redraws are kept small or spread out:
+- the canvas only redraws cells whose state changed (`shown` in `src/editor.c`): redrawing all 64 took 8 frames
+- a new page of the strip is drawn a cell a frame, and the new-font preview two glyphs a frame (each all at
+  once when a screen is first drawn, with the display off)
+- the save's checksum (2060 bytes, about 5 frames of work) is done 128 bytes a frame after each change
+  (`nsave_tick`), and finished at once before anything reads it or changes slot. If the power goes in between,
+  the font is all there and its slot shows SAVE CHECK! until it next changes
+- changing screens takes about half a second, with the display off
 
 
 ## What the spike showed
@@ -79,7 +107,8 @@ on the NES), and jsnes doesn't run mapper 30 at all. `tools/nes_header.py` re-la
 - it mis-compiles an `x++` inside a call's arguments (`set_bkg_tile_xy(x++, ...)` drew text one column right
   and dropped the last character): step counters on their own line
 - the NES has 2 KB of work RAM, too little for the Game Boy game's 2 KB working copy of a font, so Deluxe
-  edits the font where it sits in battery RAM and re-seals the slot's checksum when you leave a glyph
+  edits the font where it sits in battery RAM and re-seals the slot's checksum as it goes
+- GBDK has a function called `mode()`, so a variable of that name doesn't compile
 - GBDK queues screen writes and sends a limited amount each frame; the first screen takes about a second
   (formatting a new save is most of it)
 

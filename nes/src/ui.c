@@ -59,9 +59,11 @@ void theme_apply(void) {
     set_sprite_palette(0, 2, spr);
 }
 
-void theme_step(void) {
-    uint8_t t = nsave_theme() + 1;
-    nsave_set_theme(t < THEME_COUNT ? t : 0);
+void theme_step(int8_t dir) {
+    uint8_t t = nsave_theme();
+    if (t >= THEME_COUNT) t = 0;
+    t = dir < 0 ? (t ? t - 1 : THEME_COUNT - 1) : (t + 1 < THEME_COUNT ? t + 1 : 0);
+    nsave_set_theme(t);
     theme_apply();
 }
 
@@ -85,6 +87,54 @@ const uint8_t *template_rows(uint8_t tmpl, uint8_t i) {
     if (tmpl == 1) return pocket_serif[i];
     if (tmpl == 2) return classic_8x8[i];
     return 0;
+}
+
+// (the Game Boy game's names, src/gfx.c)
+static const char *const template_names[TEMPLATE_COUNT] = {"POCKET SANS", "POCKET SERIF", "CLASSIC 8X8"};
+
+const char *template_name(uint8_t tmpl) {
+    return tmpl < TEMPLATE_COUNT ? template_names[tmpl] : "NO GUIDE";
+}
+
+uint8_t template_next(uint8_t tmpl) {
+    if (tmpl >= TEMPLATE_COUNT) return 0;
+    return tmpl + 1 < TEMPLATE_COUNT ? tmpl + 1 : TEMPLATE_NONE;
+}
+
+// The width GB Studio will use (the same rule as src/gfx.c glyph_width and the exporters): a fixed width if
+// one is set, else the ink plus a blank column each side (8 when the ink fills the cell), and the font's
+// space width for an empty glyph.
+uint8_t rows_width(const uint8_t *rows, uint8_t width_setting, uint8_t space) {
+    uint8_t cols = 0, r, lo, hi, w;
+    if (width_setting != WIDTH_AUTO) return width_setting;
+    for (r = 0; r < 8; r++) cols |= rows[r];
+    if (!cols) return space;
+    for (lo = 0; !(cols & (0x80 >> lo)); lo++) {}
+    for (hi = 7; !(cols & (0x80 >> hi)); hi--) {}
+    w = hi - lo + 1;
+    return w >= 8 ? 8 : w + 2;
+}
+
+uint8_t rows_left(const uint8_t *rows) {
+    uint8_t cols = 0, r, lo;
+    for (r = 0; r < 8; r++) cols |= rows[r];
+    if (!cols) return 1;
+    for (lo = 0; !(cols & (0x80 >> lo)); lo++) {}
+    return lo;
+}
+
+void screen_begin(void) {
+    uint8_t i;
+    DISPLAY_OFF;
+    for (i = 0; i < 40; i++) hide_sprite(i);
+    fill_bkg_rect(0, 0, 32, 30, TILE_BLANK);
+}
+
+void screen_end(const char *const *map) {
+    screen_colors(map);
+    SHOW_BKG;
+    SHOW_SPRITES;
+    DISPLAY_ON;
 }
 
 // GBDK's NES set_bkg_data takes tiles in the Game Boy's 2bpp layout (each row: low plane, then high plane)
@@ -133,13 +183,13 @@ static void make_tiles(void) {
     memset(t, 0, sizeof t);
     for (x = 0; x < 8; x++) { px(t, x, 6, 3); px(t, x, 7, 3); }
     set_sprite_data(SPR_BAR, 1, t);
+    memset(t, 0, sizeof t);   // width mode: a 2-pixel line, one per glyph row, so they read as dashes
+    for (x = 0; x < 8; x++) { px(t, 0, x, 3); px(t, 1, x, 3); }
+    set_sprite_data(SPR_MARK, 1, t);
 }
 
 void ui_init(void) {
     uint8_t t[16], i, r;
-    // The template fonts live in switchable bank FONT_BANK (the fixed bank at $C000 is full). Nothing else is
-    // banked, so it stays mapped in at $8000 from here on.
-    SWITCH_ROM(FONT_BANK);
     theme_apply();
     for (i = 0; i < 95; i++) {   // the UI font: ink in colour 3
         for (r = 0; r < 8; r++) t[r * 2] = t[r * 2 + 1] = pocket_sans[i][r];

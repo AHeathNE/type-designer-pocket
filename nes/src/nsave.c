@@ -2,15 +2,25 @@
 // tools/tdpsave.py), so the website and sav2font.py read it unchanged.
 //
 // The NES has only 2 KB of work RAM, so unlike the Game Boy game there's no working copy of the font: the
-// editor keeps the one glyph being drawn in RAM and commit_glyph() writes it into the slot and re-seals the
-// slot's checksum, each time you leave a glyph or press START.
+// editor keeps the one glyph being drawn in RAM and commit_glyph() writes it into the slot, each time a stroke
+// or a tool is done.
+//
+// Re-sealing a slot means a checksum over its 2060 bytes, about 5 frames of the NES's time, and the buttons
+// wait for it. So the active slot is re-sealed a piece at a time instead: nsave_seal() starts it and
+// nsave_tick(), once a frame, does SEAL_STEP bytes (about 17 frames for the lot). Anything that reads a
+// slot's checksum or changes the active slot finishes it first (nsave_flush). If the power goes in between,
+// the data is all there and the slot shows SAVE CHECK! until it's next changed.
 #include <string.h>
 #include "deluxe.h"
 
 #define SRAM ((uint8_t *)0x6000)
 #define SLOT_STRIDE 2064u
 
+#define SEAL_STEP 128
+
 uint8_t nsave_status;
+static uint8_t sealing, seal_hi, seal_lo;
+static uint16_t seal_pos;
 static SaveHeader *const header = (SaveHeader *)0x6000;
 
 // CRC-16/CCITT-FALSE, table driven; the table lives in ROM (generated, like src/save.c's at boot)
@@ -49,27 +59,79 @@ static const uint8_t crc_lo[256] = {
     0x93, 0xB2, 0xD1, 0xF0
 };
 
+// (A page of 256 bytes at a time with an 8-bit index: SDCC's 6502 code for a 16-bit pointer and count was
+// three times slower, and a slot is checked every time a stroke ends, while the buttons wait.)
 static uint16_t slot_crc(const uint8_t *p, uint16_t n) {
-    uint8_t hi = 0xFF, lo = 0xFF, idx;
-    while (n--) {
-        idx = hi ^ *p++;
+    uint8_t hi = 0xFF, lo = 0xFF, idx, i, last;
+    while (n >= 256) {
+        i = 0;
+        do {
+            idx = hi ^ p[i];
+            hi = lo ^ crc_hi[idx];
+            lo = crc_lo[idx];
+        } while (++i);
+        p += 256;
+        n -= 256;
+    }
+    last = (uint8_t)n;
+    for (i = 0; i < last; i++) {
+        idx = hi ^ p[i];
         hi = lo ^ crc_hi[idx];
         lo = crc_lo[idx];
     }
     return ((uint16_t)hi << 8) | lo;
 }
 
-static FontSlot *slot(uint8_t i) {
+FontSlot *nsave_slot(uint8_t i) {
     return (FontSlot *)(SRAM + sizeof(SaveHeader) + (uint16_t)i * SLOT_STRIDE);
 }
 
+uint8_t nsave_active(void) {
+    return header->active < SLOT_COUNT ? header->active : 0;
+}
+
 FontSlot *active_slot(void) {
-    return slot(header->active < SLOT_COUNT ? header->active : 0);
+    return nsave_slot(nsave_active());
+}
+
+static uint8_t rows_ink(const uint8_t *g) {
+    return g[0] | g[1] | g[2] | g[3] | g[4] | g[5] | g[6] | g[7];
 }
 
 uint8_t slot_has_ink(uint8_t i) {
-    const uint8_t *g = active_slot()->glyphs[i];
-    return g[0] | g[1] | g[2] | g[3] | g[4] | g[5] | g[6] | g[7];
+    return rows_ink(active_slot()->glyphs[i]);
+}
+
+void nsave_tick(void) {
+    uint8_t hi = seal_hi, lo = seal_lo, idx, i, n;
+    const uint8_t *p;
+    FontSlot *s;
+    if (!sealing) return;
+    s = active_slot();
+    p = (const uint8_t *)s + seal_pos;
+    n = sizeof(FontSlot) - 2 - seal_pos > SEAL_STEP ? SEAL_STEP : (uint8_t)(sizeof(FontSlot) - 2 - seal_pos);
+    for (i = 0; i < n; i++) {
+        idx = hi ^ p[i];
+        hi = lo ^ crc_hi[idx];
+        lo = crc_lo[idx];
+    }
+    seal_hi = hi;
+    seal_lo = lo;
+    seal_pos += n;
+    if (seal_pos == sizeof(FontSlot) - 2) {
+        s->crc = ((uint16_t)hi << 8) | lo;
+        sealing = 0;
+    }
+}
+
+void nsave_flush(void) {
+    while (sealing) nsave_tick();
+}
+
+uint8_t nsave_slot_ok(uint8_t i) {
+    FontSlot *s = nsave_slot(i);
+    nsave_flush();
+    return s->crc == slot_crc((const uint8_t *)s, sizeof(FontSlot) - 2);
 }
 
 static void seal_header(void) {
@@ -85,22 +147,50 @@ void nsave_set_theme(uint8_t t) {
     seal_header();
 }
 
+uint8_t nsave_sound(void) {
+    return !header->mute;
+}
+
+void nsave_set_sound(uint8_t on) {
+    header->mute = !on;
+    seal_header();
+}
+
 static void seal(FontSlot *s) {
     s->crc = slot_crc((const uint8_t *)s, sizeof(FontSlot) - 2);
 }
 
+void nsave_seal(void) {   // (start again from the top if one was under way: the slot changed)
+    sealing = 1;
+    seal_pos = 0;
+    seal_hi = seal_lo = 0xFF;
+}
+
+void nsave_select(uint8_t i) {
+    nsave_flush();
+    if (header->active != i) {
+        header->active = i;
+        seal_header();
+    }
+    nsave_status = nsave_slot_ok(i) ? SAVE_OK : SAVE_DAMAGED;
+}
+
+// a new, empty font in slot i, named after it (as the Game Boy game's blank_font)
+static void blank(uint8_t i) {
+    FontSlot *s = nsave_slot(i);
+    memset(s, 0, sizeof(FontSlot));
+    memcpy(s->name, "FONT 1      ", 12);
+    s->name[5] = '1' + i;
+    s->space_width = 4;
+    memset(s->widths, WIDTH_AUTO, sizeof s->widths);
+}
+
 static void format_save(void) {
     uint8_t i;
-    FontSlot *s;
     memset(SRAM, 0, 0x2000);
     for (i = 0; i < SLOT_COUNT; i++) {
-        s = slot(i);
-        memcpy(s->name, "FONT 1      ", 12);
-        s->name[5] = '1' + i;
-        s->template_id = 0;
-        s->space_width = 4;
-        memset(s->widths, WIDTH_AUTO, sizeof s->widths);
-        seal(s);
+        blank(i);
+        seal(nsave_slot(i));
     }
     memcpy(header->magic, "TDPF", 4);
     header->version = 1;
@@ -110,22 +200,42 @@ static void format_save(void) {
 }
 
 void nsave_init(void) {
-    FontSlot *s;
     if (header->magic[0] != 'T' || header->magic[1] != 'D' || header->magic[2] != 'P' || header->magic[3] != 'F') {
         format_save();   // nothing of ours here: safe to format
         nsave_status = SAVE_NEW;
         return;
     }
-    s = active_slot();   // ours: never wiped, even if a checksum fails
+    // ours: never wiped, even if a checksum fails
     nsave_status = (header->crc == slot_crc((const uint8_t *)header, sizeof(SaveHeader) - 2) &&
-                    s->crc == slot_crc((const uint8_t *)s, sizeof(FontSlot) - 2)) ? SAVE_OK : SAVE_DAMAGED;
+                    nsave_slot_ok(nsave_active())) ? SAVE_OK : SAVE_DAMAGED;
+}
+
+// Start the active slot again: empty, keeping its name, on guide `tmpl`, with a copy of the guide's 224
+// glyphs if `copy` (as the Game Boy game's save_reset)
+void nsave_reset(uint8_t tmpl, uint8_t copy) {
+    uint8_t i = nsave_active(), g;
+    FontSlot *s = nsave_slot(i);
+    char name[12];
+    const uint8_t *rows;
+    sealing = 0;   // (sealed in full below)
+    memcpy(name, s->name, 12);
+    blank(i);
+    memcpy(s->name, name, 12);
+    s->template_id = tmpl;
+    if (copy && tmpl < TEMPLATE_COUNT)
+        for (g = 0; g < GLYPH_COUNT; g++) {
+            rows = template_rows(tmpl, g);
+            memcpy(s->glyphs[g], rows, 8);
+            if (rows_ink(rows)) s->used[g >> 3] |= 1 << (g & 7);
+        }
+    seal(s);
+    nsave_status = SAVE_OK;
 }
 
 void commit_glyph(uint8_t i, const uint8_t *rows) {
     FontSlot *s = active_slot();
-    uint8_t ink = rows[0] | rows[1] | rows[2] | rows[3] | rows[4] | rows[5] | rows[6] | rows[7];
     memcpy(s->glyphs[i], rows, 8);
-    if (ink) s->used[i >> 3] |= 1 << (i & 7);
+    if (rows_ink(rows)) s->used[i >> 3] |= 1 << (i & 7);
     else s->used[i >> 3] &= ~(1 << (i & 7));
-    seal(s);
+    nsave_seal();
 }

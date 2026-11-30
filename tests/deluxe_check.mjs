@@ -5,43 +5,173 @@ import { Cart } from "./nes_game.mjs";
 const [rom, shots] = process.argv.slice(2);
 const out = {};
 const CELL = (c, x, y) => c.tile(8 + 2 * x, 6 + 2 * y) - 224;   // canvas state: 0 off, 4 guide, 8 ink
-
-let c = new Cart(rom);
+const MSG = (c) => c.text(27).slice(8);                         // the editor's message line
+const HINTS = (c) => [23, 24, 25].map((y) => c.text(y).slice(8));   // (the strip shares the rows)
+const MENU = (c, i) => c.text(10 + i).slice(24);                // menu item i, with its > column
+const OAM_X = (c, n) => c.nes.ppu.spriteMem[n * 4 + 3];
 // the palette of named 16x16 areas: [x, y] in areas
 const AREAS = { title: [5, 1], stripRef: [0, 2], stripGlyph: [1, 2], stripRef2: [2, 7], stripGlyph2: [3, 7],
                 canvas: [4, 3], canvasEnd: [11, 10], tick: [3, 4], panelRef: [12, 3], preview: [12, 4],
-                width: [13, 4], hint: [4, 11], message: [4, 13], belowStrip: [0, 14] };
+                width: [13, 4], menu: [13, 7], hint: [4, 11], message: [4, 13], belowStrip: [0, 14] };
 const areas = (c) => Object.fromEntries(Object.entries(AREAS).map(([k, [x, y]]) => [k, c.attr(x, y)]));
-out.fresh = { title: c.text(2), name: c.text(3), header: c.text(6), hints: [23, 24, 25].map((y) => c.text(y).slice(8)),   // (the strip shares the rows)
-              strip: c.text(5), guideCell: CELL(c, 2, 1), inkCell: CELL(c, 1, 1), areas: areas(c),
-              palettes: c.palettes() };
-c.png(`${shots}/deluxe-fresh.png`);
+// the editor's START menu: open it, move down to item i, choose it
+const menu = (c, i) => {
+  c.press("start");
+  for (let k = 0; k < i; k++) c.press("down");
+  c.press("a");
+};
+const [M_UNDO, M_COPY, M_PASTE, M_FLIPH, M_FLIPV, M_NUDGE, M_WIDTH, M_CLEAR, M_FROM, M_GUIDE, M_FONTS] =
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+// ---- title ----
+let c = new Cart(rom);
+out.title = { name: c.text(15), start: c.text(18), sound: c.text(21), colors: c.text(22), hint: c.text(25),
+              areas: { letters: c.attr(4, 3), name: c.attr(5, 7), settings: c.attr(5, 10), hint: c.attr(3, 12) } };
+c.png(`${shots}/deluxe-title.png`);
+c.press("down");
+c.press("right");                   // COLORS: GREY -> GREEN
+out.titleGreen = { colors: c.text(22), paper: c.palettes()[0] };
+c.press("left");                    // and back
+out.titleGrey = c.text(22);
+c.press("up");
+c.press("right");                   // SOUND off
+out.soundOff = { text: c.text(21), mute: c.sram()[8] };
+c.press("a");                       // on again
+out.soundOn = { text: c.text(21), mute: c.sram()[8] };
+
+// ---- fonts ----
+c.go("start");
+out.fonts = { slot1: c.text(6), guide1: c.text(7), slot2: c.text(12), hints: [c.text(25), c.text(26)],
+              az: c.attr(2, 4), name: c.attr(5, 1) };
+c.png(`${shots}/deluxe-fonts.png`);
+c.go("a");
+
+// ---- editor: drawing ----
+out.fresh = { title: c.text(2), name: c.text(3), header: c.text(6), hints: HINTS(c), strip: c.text(5),
+              guideCell: CELL(c, 2, 1), inkCell: CELL(c, 1, 1), areas: areas(c), palettes: c.palettes(),
+              menu: Array.from({ length: 11 }, (_, i) => MENU(c, i)) };
+c.png(`${shots}/deluxe-fresh.png`);
 c.press("a");                       // ink at (1,1)
 c.press("right");
 c.press("a");                       // and (2,1)
 out.drawn = { cells: [CELL(c, 1, 1), CELL(c, 2, 1)], width: c.text(8) };
-c.combo("select", "right");         // next glyph: B (A is committed to the save)
+c.combo("select", "right");         // next glyph: B (A was saved as the stroke ended)
 out.next = c.text(6);
 c.press("down");
 c.press("a");                       // B: ink at (2,2)
-c.press("start");                   // save
-out.saved = c.text(27);
-out.hintRow = c.text(25).slice(8);
-c.png(`${shots}/deluxe-drawn.png`);
-c.combo("select", "left");          // back to A: what was committed
-out.back = { header: c.text(6), cells: [CELL(c, 1, 1), CELL(c, 2, 1)] };
-c.combo("select", "a");             // colours: GREY -> GREEN
-out.green = { message: c.text(27).slice(8), paper: c.palettes()[0], guideCell: CELL(c, 3, 1) };   // (A row 1 is ..###...; 1 and 2 are inked)
+
+// ---- editor: the menu ----
+c.press("start");
+out.menuOpen = { hints: HINTS(c), first: MENU(c, 0) };
+c.press("down");
+out.menuDown = { hints: HINTS(c), second: MENU(c, 1) };
+c.press("b");                       // closed
+out.menuClosed = { hints: HINTS(c), first: MENU(c, 0) };
+menu(c, M_COPY);
+out.copied = MSG(c);
+c.combo("select", "right");         // C
+out.fromLabel = MENU(c, M_FROM);
+menu(c, M_PASTE);
+out.pasted = { msg: MSG(c), cell: CELL(c, 2, 2) };
+menu(c, M_FLIPH);
+out.flipH = [CELL(c, 2, 2), CELL(c, 5, 2)];
+menu(c, M_FLIPV);
+out.flipV = [CELL(c, 5, 2), CELL(c, 5, 5)];
+c.combo("select", "b");             // undo the flip
+out.undone = { msg: MSG(c), cells: [CELL(c, 5, 2), CELL(c, 5, 5)] };
+menu(c, M_NUDGE);
+out.nudgeHint = HINTS(c)[0];
+c.press("left");
+c.press("a");
+out.nudged = { cells: [CELL(c, 4, 2), CELL(c, 5, 2)], hint: HINTS(c)[0] };
+menu(c, M_CLEAR);
+out.cleared = { msg: MSG(c), cell: CELL(c, 4, 2) };
+menu(c, M_UNDO);
+out.menuUndo = { msg: MSG(c), cell: CELL(c, 4, 2) };
+menu(c, M_WIDTH);
+out.widthAuto = { width: c.text(8).slice(27), hint: HINTS(c)[0], marks: [OAM_X(c, 8), OAM_X(c, 16)] };
+c.press("right");
+out.widthSet = { width: c.text(8).slice(27), marks: [OAM_X(c, 8), OAM_X(c, 16)] };
+c.png(`${shots}/deluxe-width.png`);
+c.press("a");
+out.widthDone = { hint: HINTS(c)[0], marks: c.nes.ppu.spriteMem[8 * 4] };
+menu(c, M_FROM);
+out.fromFail = MSG(c);              // C starts from O, which isn't drawn
+c.press("start");
+for (let k = 0; k < M_GUIDE; k++) c.press("down");
+out.guideBefore = HINTS(c)[1];
+c.press("a", { after: 30 });        // (the canvas and strip redraw for the new guide)
+out.guideAfter = { hint: HINTS(c)[1], open: MENU(c, M_GUIDE) };
+c.press("b");
+
+// ---- editor: colour themes ----
+c.combo("select", "a");             // GREY -> GREEN
+out.green = { message: MSG(c), paper: c.palettes()[0] };
 c.combo("select", "a");
 c.combo("select", "a");             // -> PAPER -> NIGHT
-out.night = { message: c.text(27).slice(8), palettes: c.palettes(), areas: areas(c) };
+out.night = { message: MSG(c), palettes: c.palettes(), areas: areas(c) };
 c.png(`${shots}/deluxe-night.png`);
+c.combo("select", "left");
+c.combo("select", "left");          // back to A
+out.back = { header: c.text(6), cells: [CELL(c, 1, 1), CELL(c, 2, 1)] };
+
+// ---- fonts again, and a new font ----
+menu(c, M_FONTS);
+c.frames(45);
+out.fonts2 = { slot1: c.text(6), guide1: c.text(7) };
+c.press("down");
+c.go("start");                      // a new font in slot 2
+out.newFont = { title: c.text(2), guide: c.text(5), start: c.text(7), hint: c.text(25), preview: c.attr(1, 5) };
+c.press("down");
+c.press("right");                   // START: COPY IT
+out.copyIt = c.text(7);
+c.png(`${shots}/deluxe-new.png`);
+c.go("a");                          // (copying 224 glyphs, then the editor)
+c.frames(20);
+out.newEditor = { name: c.text(3), header: c.text(6) };
+c.combo("select", "right");
+c.combo("select", "right");         // C
+menu(c, M_FROM);
+out.fromOk = { msg: MSG(c), header: c.text(6) };
+menu(c, M_FONTS);
+c.frames(45);
+c.go("start");                      // slot 2 again: it has a font now, so it asks first
+c.press("a");
+out.confirm = c.text(25).slice(4);
+c.press("b");
+out.unconfirmed = c.text(25).slice(4);
+c.go("b");
+out.backToFonts = c.text(26);
 const sram = c.sram();
 
-c = new Cart(rom, sram);            // power off and on
-out.reboot = { header: c.text(6), cells: [CELL(c, 1, 1), CELL(c, 2, 1)], name: c.text(3), paper: c.palettes()[0] };
+// ---- power off and on ----
+c = new Cart(rom, sram);
+out.reboot = { title: c.text(15), paper: c.palettes()[0] };
+c.go("start");
+c.press("up");                      // slot 1 (the cursor starts on the active slot, 2)
+c.go("a");
+out.reboot.name = c.text(3);
+out.reboot.header = c.text(6);
+out.reboot.cells = [CELL(c, 1, 1), CELL(c, 2, 1)];
 for (let i = 0; i < 3; i++) c.combo("select", "a");   // NIGHT -> BLUEPRINT -> CANDY -> back round to GREY
-out.wrapped = { message: c.text(27).slice(8), paper: c.palettes()[0], accent: c.palettes()[11] };
+out.wrapped = { message: MSG(c), paper: c.palettes()[0], accent: c.palettes()[11] };
 out.sram = Buffer.from(sram).toString("base64");
+
+// ---- sound ----
+c = new Cart(rom, null, { sound: true });
+c.energy = 0;
+c.frames(20);
+out.sound = { idle: c.energy };
+c.energy = 0;
+c.press("down");                    // a menu move on the title: a blip
+c.frames(10);
+out.sound.move = c.energy;
+c.press("up");
+c.press("right");                   // SOUND off
+c.frames(30);
+c.energy = 0;
+c.press("down");
+c.frames(10);
+out.sound.muted = c.energy;
+
 console.log(JSON.stringify(out));

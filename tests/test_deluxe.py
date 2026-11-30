@@ -1,12 +1,13 @@
-"""Type Designer Deluxe (NES, nes/): the editor draws, switches glyphs and saves in the shared format, which
-tools/tdpsave.py reads, and the save survives a power cycle. Played headless in jsnes. Skipped without Node."""
+"""Type Designer Deluxe (NES, nes/): the title, fonts, new-font and editor screens, the editor's menu tools,
+colour themes and sound, and the save in the shared format (tools/tdpsave.py reads it), kept across a power
+cycle. Played headless in jsnes (tests/deluxe_check.mjs). Skipped without Node."""
 import base64
 import json
 import shutil
 import subprocess
 import unittest
 
-from game import ROOT, SANS, SHOTS, glyph_index
+from game import FONTS, ROOT, SANS, SHOTS, glyph_index
 import tdpsave  # noqa: E402
 
 NODE = shutil.which("node")
@@ -16,6 +17,15 @@ UI, INK_PAL, ACCENT, HINT = 0, 1, 2, 3   # nes/src/deluxe.h PAL_
 GREY_BKG = [0x30, 0x10, 0x00, 0x0F, 0x30, 0x10, 0x00, 0x0F, 0x30, 0x10, 0x00, 0x16, 0x30, 0x10, 0x00, 0x00]
 GREY_SPR = [0x30, 0x30, 0x00, 0x16, 0x30, 0x30, 0x00, 0x12]
 NIGHT_BKG = [0x0F, 0x00, 0x10, 0x30, 0x0F, 0x01, 0x11, 0x30, 0x0F, 0x00, 0x10, 0x2C, 0x0F, 0x00, 0x10, 0x10]
+TEMPLATE_SERIF = 1
+
+
+def rows(*cells):
+    """A glyph's 8 rows from (x, y) pixels."""
+    out = [0] * 8
+    for x, y in cells:
+        out[y] |= 0x80 >> x
+    return out
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
@@ -27,6 +37,47 @@ class Deluxe(unittest.TestCase):
         rom = ROOT / "build" / "nes" / "type-designer-deluxe.nes"
         cls.out = json.loads(subprocess.run([NODE, str(ROOT / "tests" / "deluxe_check.mjs"), str(rom), str(SHOTS)],
                                             capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+        cls.save = tdpsave.parse(base64.b64decode(cls.out["sram"]))
+
+    # ---- title and fonts ----
+
+    def test_title(self):
+        title = self.out["title"]
+        self.assertEqual(title["name"].strip(), "TYPE DESIGNER DELUXE")
+        self.assertEqual(title["start"].strip(), "PRESS START")
+        self.assertEqual(title["sound"].split(), [">", "SOUND", "ON"])
+        self.assertEqual(title["colors"].split(), ["COLORS", "GREY"])
+        self.assertEqual(title["areas"], {"letters": INK_PAL, "name": ACCENT, "settings": UI, "hint": HINT})
+        self.assertEqual(self.out["titleGreen"], {"colors": "         > COLORS  GREEN", "paper": 0x39})
+        self.assertEqual(self.out["titleGrey"].split(), [">", "COLORS", "GREY"])   # Left goes back
+        self.assertEqual(self.out["soundOff"], {"text": "         > SOUND   OFF", "mute": 1})   # header byte 8
+        self.assertEqual(self.out["soundOn"]["mute"], 0)
+
+    def test_fonts_screen(self):
+        fonts = self.out["fonts"]
+        self.assertEqual(fonts["slot1"].split(), [">", "FONT", "1", "0/95"])
+        self.assertEqual(fonts["guide1"].strip(), "POCKET SANS")
+        self.assertEqual(fonts["slot2"].split(), ["FONT", "2", "0/95"])
+        self.assertEqual([h.strip() for h in fonts["hints"]], ["A:OPEN  START:NEW FONT", "B:TITLE"])
+        self.assertEqual((fonts["az"], fonts["name"]), (INK_PAL, ACCENT))   # each font's A-Z in its ink colours
+        later = self.out["fonts2"]   # after drawing A, B and C and switching the guide
+        self.assertEqual(later["slot1"].split(), [">", "FONT", "1", "3/95"])
+        self.assertEqual(later["guide1"].strip(), "POCKET SERIF")
+
+    def test_new_font(self):
+        new = self.out["newFont"]
+        self.assertEqual(new["title"].strip(), "NEW FONT IN SLOT 2")
+        self.assertEqual(new["guide"].split(), [">", "GUIDE", "<", "POCKET", "SANS", ">"])
+        self.assertEqual(new["start"].split(), ["START", "<", "EMPTY", ">"])
+        self.assertEqual(new["preview"], INK_PAL)
+        self.assertEqual(self.out["copyIt"].split(), [">", "START", "<", "COPY", "IT", ">"])
+        self.assertEqual(self.out["newEditor"]["name"].strip(), "FONT 2")
+        # a font is there now, so it asks before starting again: Pocket Sans inks 221 of the 223 characters
+        self.assertEqual(self.out["confirm"], "ERASE 221? A:YES B:NO")
+        self.assertEqual(self.out["unconfirmed"], "A:CREATE  B:CANCEL")
+        self.assertEqual(self.out["backToFonts"].strip(), "B:TITLE")
+
+    # ---- editor ----
 
     def test_first_screen(self):
         fresh = self.out["fresh"]
@@ -35,34 +86,116 @@ class Deluxe(unittest.TestCase):
         self.assertTrue(fresh["header"].endswith("A #65"))
         self.assertEqual(fresh["guideCell"], GUIDE)        # Pocket Sans's A under the canvas (row 1: ..###...)
         self.assertEqual(fresh["inkCell"], OFF)
-        self.assertEqual(fresh["strip"], " 8·  D")            # the strip page holding A starts at 8
+        self.assertEqual(fresh["strip"], " 8·  D")          # the strip page holding A starts at 8
         # (from column 8 on: a leading space would mean text landed a column to the right)
-        self.assertEqual(fresh["hints"], ["A:INK B:RUB START:SAVE", "SEL:GUIDE SEL+A:COLORS", "SEL+<>:GLYPH"])
-        self.assertEqual(self.out["hintRow"], "SEL+<>:GLYPH")
+        self.assertEqual(fresh["hints"], ["A:INK B:RUB START:MENU", "SEL:GUIDE SEL+A:COLORS",
+                                          "SEL<>:GLYPH SEL+B:UNDO"])
+        # the menu down the right, in columns 25-30 (0 and 31 are hidden on many TVs); A has no FROM source
+        self.assertEqual([m.strip() for m in fresh["menu"]], ["UNDO", "COPY", "PASTE", "FLIP H", "FLIP V", "NUDGE",
+                                                              "WIDTH", "CLEAR", "FROM -", "GUIDE", "FONTS"])
+        self.assertTrue(all(len(m) <= 7 for m in fresh["menu"]))
+
+    def test_draw_and_switch(self):
+        self.assertEqual(self.out["drawn"]["cells"], [INK, INK])
+        self.assertTrue(self.out["drawn"]["width"].endswith("W4"))   # ink in columns 1-2, plus a column each side
+        self.assertTrue(self.out["next"].endswith("B #66"))
+        self.assertEqual(self.out["back"]["cells"], [INK, INK])      # A kept what was drawn
+        self.assertEqual(self.out["reboot"]["cells"], [INK, INK])    # and so did the battery save
+        self.assertTrue(self.out["reboot"]["header"].endswith("A #65"))
+
+    def test_menu(self):
+        self.assertEqual(self.out["menuOpen"], {"hints": ["UP/DOWN:CHOOSE A:DO", "TAKE BACK A STROKE", "B:CLOSE"],
+                                                "first": ">UNDO"})
+        self.assertEqual(self.out["menuDown"]["hints"][1], "COPY THIS GLYPH")   # says what the choice does
+        self.assertEqual(self.out["menuDown"]["second"], ">COPY")
+        self.assertEqual(self.out["menuClosed"]["first"], " UNDO")
+        self.assertEqual(self.out["menuClosed"]["hints"][0], "A:INK B:RUB START:MENU")
+
+    def test_tools(self):
+        # B has one pixel at (2,2); it's copied, pasted onto C, then C is turned about
+        self.assertEqual(self.out["copied"], "COPIED")
+        self.assertEqual(self.out["fromLabel"], " FROM O")   # C starts from O
+        self.assertEqual(self.out["pasted"], {"msg": "PASTED", "cell": INK})
+        self.assertEqual(self.out["flipH"], [OFF, INK])                 # (2,2) -> (5,2)
+        self.assertEqual(self.out["flipV"], [GUIDE, INK])               # (5,2) -> (5,5); C's guide shows again
+        self.assertEqual(self.out["undone"], {"msg": "UNDONE", "cells": [INK, GUIDE]})   # SELECT+B
+        self.assertEqual(self.out["nudgeHint"], "D-PAD:NUDGE  A:OK")
+        self.assertEqual(self.out["nudged"], {"cells": [INK, GUIDE], "hint": "A:INK B:RUB START:MENU"})   # -> (4,2)
+        self.assertEqual(self.out["cleared"], {"msg": "CLEARED", "cell": OFF})
+        self.assertEqual(self.out["menuUndo"], {"msg": "UNDONE", "cell": INK})
+        self.assertEqual(self.out["fromFail"], "SOURCE NOT DRAWN")
+        self.assertEqual(self.out["fromOk"]["msg"], "STARTED FROM IT")   # in the copied font, O is there
+
+    def test_width(self):
+        auto = self.out["widthAuto"]
+        self.assertEqual((auto["width"], auto["hint"]), ("W3", "<>:WIDTH B:AUTO A:OK"))
+        # the dashed lines: where the glyph starts (column 3: its ink is column 4) and where the next one would
+        self.assertEqual(auto["marks"], [8 * 8 + 3 * 16 - 1, 8 * 8 + 6 * 16 - 1])
+        wider = self.out["widthSet"]
+        self.assertEqual(wider["width"], "W4*")   # * marks a fixed width
+        self.assertEqual(wider["marks"], [111, 111 + 4 * 16])
+        self.assertEqual(self.out["widthDone"]["hint"], "A:INK B:RUB START:MENU")
+        self.assertGreaterEqual(self.out["widthDone"]["marks"], 239)   # the lines are put away
+
+    def test_guide_font(self):
+        self.assertEqual(self.out["guideBefore"], "GUIDE: POCKET SANS")
+        self.assertEqual(self.out["guideAfter"], {"hint": "GUIDE: POCKET SERIF", "open": ">GUIDE"})   # stays open
+
+    # ---- colour ----
 
     def test_screen_colours(self):
         # each part of the screen has its own palette (16x16 areas), with no spill between neighbours
         self.assertEqual(self.out["fresh"]["areas"], {
             "title": ACCENT, "stripRef": UI, "stripGlyph": INK_PAL, "stripRef2": UI, "stripGlyph2": INK_PAL,
             "canvas": INK_PAL, "canvasEnd": INK_PAL, "tick": INK_PAL, "panelRef": UI, "preview": INK_PAL,
-            "width": UI, "hint": HINT, "message": ACCENT, "belowStrip": UI})
+            "width": UI, "menu": UI, "hint": HINT, "message": ACCENT, "belowStrip": UI})
         self.assertEqual(self.out["night"]["areas"], self.out["fresh"]["areas"])   # a theme only swaps colours
 
     def test_themes(self):
         pal = self.out["fresh"]["palettes"]   # a new save starts on theme 0, GREY
         self.assertEqual(pal[:16], GREY_BKG)
         self.assertEqual(pal[16:24], GREY_SPR)
-        green = self.out["green"]
-        self.assertEqual(green["message"].split(), ["COLORS", "GREEN"])
-        self.assertEqual(green["paper"], 0x39)
-        self.assertEqual(green["guideCell"], GUIDE)          # SELECT+A doesn't also switch the guide off
+        self.assertEqual(self.out["green"], {"message": "COLORS GREEN", "paper": 0x39})
         night = self.out["night"]
-        self.assertEqual(night["message"].split(), ["COLORS", "NIGHT"])
+        self.assertEqual(night["message"], "COLORS NIGHT")
         self.assertEqual(night["palettes"][:16], NIGHT_BKG)
         self.assertEqual(self.out["reboot"]["paper"], 0x0F)   # kept in the save
-        wrapped = self.out["wrapped"]                         # after CANDY, round to GREY
-        self.assertEqual(wrapped["message"].split(), ["COLORS", "GREY"])
-        self.assertEqual((wrapped["paper"], wrapped["accent"]), (0x30, 0x16))
+        self.assertEqual(self.out["wrapped"], {"message": "COLORS GREY", "paper": 0x30, "accent": 0x16})
+
+    # ---- sound ----
+
+    def test_sound(self):
+        sound = self.out["sound"]
+        self.assertEqual(sound["idle"], 0)
+        self.assertGreater(sound["move"], 1)   # a menu move on the title blips
+        self.assertEqual(sound["muted"], 0)    # and nothing once SOUND is OFF
+
+    # ---- the save ----
+
+    def test_save_is_the_shared_format(self):
+        save = self.save
+        self.assertTrue(save.header_ok)
+        self.assertTrue(all(s.crc_ok for s in save.slots))   # every change re-sealed
+        self.assertEqual(save.active, 1)   # the font made last
+        self.assertEqual(save.theme, 3)    # NIGHT, in the header byte the Game Boy game uses for its themes
+        self.assertEqual(save.mute, 0)
+        first = save.slots[0]
+        self.assertEqual(first.name, "FONT 1")
+        self.assertEqual(first.template_id, TEMPLATE_SERIF)   # the menu's GUIDE
+        drawn = {i + 32: list(first.glyphs[i]) for i in range(tdpsave.GLYPHS) if first.has_ink(i)}
+        self.assertEqual(drawn, {ord("A"): rows((1, 1), (2, 1)), ord("B"): rows((2, 2)),
+                                 ord("C"): rows((4, 2))})
+        self.assertEqual(first.widths[glyph_index("C")], 4)   # fixed in width mode
+        self.assertEqual(first.widths[glyph_index("A")], tdpsave.AUTO)
+        second = save.slots[1]
+        self.assertEqual((second.name, second.template_id), ("FONT 2", 0))
+        sans = FONTS["pocket-sans"]
+        # a copy of Pocket Sans, with C started from O
+        self.assertEqual(list(second.glyphs[glyph_index("C")]), list(sans[glyph_index("O")]))
+        self.assertEqual(list(second.glyphs[glyph_index("B")]), list(sans[glyph_index("B")]))
+        self.assertEqual(sum(second.has_ink(i) for i in range(tdpsave.GLYPHS)), 221)
+        self.assertEqual(save.slots[2].name, "FONT 3")
+        self.assertEqual(len(SANS), 224)   # (the same templates as the Game Boy game)
 
     def test_rom_fits(self):
         # nes_header.py refuses a ROM whose code ran past its bank (the linker doesn't)
@@ -71,27 +204,6 @@ class Deluxe(unittest.TestCase):
         too_full = ("_CODE                  0000C000    0000366E =       13934. bytes (REL,CON)\n"
                     "_HOME                  0000F66E    00000BD8 =        3032. bytes (REL,CON)\n")
         self.assertEqual(nes_header.check_map(too_full), ["_HOME ends at $10246, past $FFFA: 588 bytes too many"])
-
-    def test_draw_switch_and_save(self):
-        self.assertEqual(self.out["drawn"]["cells"], [INK, INK])
-        self.assertTrue(self.out["next"].endswith("B #66"))
-        self.assertEqual(self.out["saved"].strip().split()[-1], "SAVED")
-        self.assertEqual(self.out["back"]["cells"], [INK, INK])     # A kept what was drawn
-        self.assertEqual(self.out["reboot"]["cells"], [INK, INK])   # and so did the battery save
-
-    def test_save_is_the_shared_format(self):
-        save = tdpsave.parse(base64.b64decode(self.out["sram"]))
-        self.assertTrue(save.header_ok)
-        slot = save.slots[0]
-        self.assertTrue(slot.crc_ok)
-        self.assertEqual(slot.name, "FONT 1")
-        self.assertEqual(slot.template_id, 0)
-        self.assertEqual(save.theme, 3)   # NIGHT, in the header byte the Game Boy game uses for its themes
-        drawn = {i + 32: list(slot.glyphs[i]) for i in range(tdpsave.GLYPHS) if slot.has_ink(i)}
-        self.assertEqual(drawn, {ord("A"): [0, 0x60, 0, 0, 0, 0, 0, 0], ord("B"): [0, 0, 0x20, 0, 0, 0, 0, 0]})
-        self.assertTrue(all(s.crc_ok for s in save.slots))
-        self.assertEqual(len(SANS), 224)   # (the same templates as the Game Boy game)
-        self.assertEqual(glyph_index("A"), 33)
 
 
 if __name__ == "__main__":

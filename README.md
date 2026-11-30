@@ -302,7 +302,7 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `src/map.c`, `src/editor.c` | Character map, editor and its menu |
 | `src/typetest.c` | Type test and keyboard |
 | `src/challenge.c` | Challenge setup, countdown and results (the timer runs in the editor) |
-| `src/order.c` | Design orders and the START FROM sources |
+| `src/order.c`, `src/from.h` | Design orders and the START FROM sources (`from.h` is shared with the NES version) |
 | `src/learn.c` | The LEARN pages: text and diagrams |
 | `src/share.c`, `src/qr_gf.h` | SHARE (QR): the font as QR codes (a QR encoder with its tables, the hot loop in assembly) |
 | `src/save.c` | Battery save: format, slots, checksums, write |

@@ -11,10 +11,13 @@ export const BUTTONS = {
 const TILE_UI = 128;
 
 export class Cart {
-  /** Power on. sram: 8 KB of battery RAM from an earlier run, or nothing for a new cartridge. */
-  constructor(romPath, sram = null) {
+  /** Power on. sram: 8 KB of battery RAM from an earlier run, or nothing for a new cartridge. sound: run
+   *  the sound chip, adding up how loud it is in `energy`. */
+  constructor(romPath, sram = null, { sound = false } = {}) {
     this.fb = null;
-    this.nes = new NES({ onFrame: (fb) => (this.fb = fb), onAudioSample: () => {}, emulateSound: false });
+    this.energy = 0;
+    this.nes = new NES({ onFrame: (fb) => (this.fb = fb), emulateSound: sound,
+                         onAudioSample: (l, r) => (this.energy += Math.abs(l) + Math.abs(r)) });
     this.nes.loadROM(String.fromCharCode(...readFileSync(romPath)));
     if (sram) for (let i = 0; i < 0x2000; i++) this.nes.cpu.mem[0x6000 + i] = sram[i];
     this.frames(120);   // power-on: formatting a new save and drawing the first screen take about a second
@@ -29,6 +32,12 @@ export class Cart {
     this.frames(hold);
     this.nes.buttonUp(pad, BUTTONS[button]);
     this.frames(after);
+  }
+
+  /** Press a button that changes screens, and wait for the new one to be drawn (about half a second). */
+  go(button, opts = {}) {
+    this.press(button, opts);
+    this.frames(45);
   }
 
   /** Hold one button (SELECT) while pressing another. */
