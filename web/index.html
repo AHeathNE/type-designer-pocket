@@ -19,6 +19,7 @@
         <div class="screen-wrap">
           <canvas id="screen" width="160" height="144" aria-label="Game screen"></canvas>
           <p id="screen-msg">Loading the game…</p>
+          <p id="sound-hint" class="sound-hint" hidden>Click or press a key once to turn the sound on.</p>
         </div>
         <div class="pad" aria-label="On-screen buttons">
           <div class="dpad">
@@ -37,15 +38,33 @@
           </div>
         </div>
       </div>
-      <p class="keys">Keyboard: <kbd>←↑→↓</kbd> move · <kbd>X</kbd> A · <kbd>Z</kbd> B · <kbd>Enter</kbd> START · <kbd>Shift</kbd> SELECT. Game controllers work too.</p>
-      <p><a class="btn primary" href="play.html">Play full screen, with a controller and a save file on your computer</a></p>
-      <div class="row">
-        <button id="btn-download-sav" class="btn">Download .sav</button>
-        <label class="btn">Load a .sav<input type="file" id="file-load-sav" accept=".sav,.ram,.srm,application/octet-stream" hidden></label>
+      <div class="row game-row">
+        <button id="btn-full" class="btn">Full screen</button>
       </div>
-      <p id="play-msg" class="msg" hidden></p>
-      <p class="note">Your fonts are kept in this browser as you play. Download the <code>.sav</code> to keep a copy, or to play it in another emulator or on a flash cart.</p>
-      <p class="note">Sound and colours are set on the game's title screen (SOUND, COLORS). Sound starts once you press a key or tap the page.</p>
+      <p class="keys">Keyboard: <kbd>←↑→↓</kbd> move · <kbd>X</kbd> A · <kbd>Z</kbd> B · <kbd>Enter</kbd> START · <kbd>Shift</kbd> SELECT · <kbd>F</kbd> full screen. Or a game controller: see below.</p>
+
+      <div class="box" id="save-box">
+        <h2>Save</h2>
+        <p id="save-status" class="status">Saving in this browser.</p>
+        <div class="row">
+          <button id="btn-reconnect" class="btn primary" hidden>Reconnect</button>
+          <button id="btn-open-save" class="btn">Open save file…</button>
+          <button id="btn-new-save" class="btn">New save file…</button>
+          <button id="btn-unlink" class="btn" hidden>Stop using the file</button>
+          <button id="btn-download-sav" class="btn">Download .sav</button>
+          <label class="btn" id="btn-load-sav">Load a .sav<input type="file" id="file-load-sav" accept=".sav,.ram,.srm,application/octet-stream" hidden></label>
+        </div>
+        <p id="save-note" class="note"></p>
+      </div>
+
+      <div class="box">
+        <h2>Controller</h2>
+        <p id="pad-status" class="status">No controller yet. Pair it with your computer, then press any button on it.</p>
+        <label class="check"><input type="checkbox" id="swap-ab"> Swap A and B</label>
+        <p class="note">USB or Bluetooth. D-pad or left stick to move. The right face button is A and the bottom one is B, as on a Game Boy. Start and Select (or Back/View) are START and SELECT.</p>
+      </div>
+
+      <p class="note">Sound and colours are set on the game's title screen (SOUND, COLORS). Browsers only play sound after a click or a key press.</p>
     </section>
 
     <section id="fonts" aria-labelledby="fonts-h">

@@ -2,13 +2,13 @@
 
 A Game Boy game for designing pixel fonts, one 8×8 glyph at a time. Your fonts live in the cartridge's battery save. The website plays the game in your browser and turns that save into a GB Studio font or an `.otf`.
 
-**Play it: https://aheathne.github.io/type-designer-pocket/** · full screen with a controller: **https://aheathne.github.io/type-designer-pocket/play.html**
+**Play it: https://aheathne.github.io/type-designer-pocket/** (full screen, game controllers, and the save in a file on your computer)
 
 Working title.
 
 ## Status
 
-**Play page.** `play.html` runs the same `type-designer-pocket.gb` full size in the browser, with game controllers (USB or Bluetooth) and, in Chrome and Edge, the save kept in a real `.sav` file on your computer that the game writes to as you play.
+**Website.** The page runs the same `type-designer-pocket.gb`, full screen if you like, with game controllers (USB or Bluetooth) and, in Chrome and Edge, the save kept in a real `.sav` file on your computer that the game writes to as you play.
 
 **M7: sound, title screen, Game Boy Color.** Sound effects for drawing, menus and the challenge; a title screen with SOUND and COLORS settings; four colour themes on a Game Boy Color (grey, green, paper, night); a 64 KB ROM with real bank switching. The website plays the sound too.
 
@@ -172,12 +172,11 @@ Each template is a text file in `fonts/` that you can edit. It's converted to C 
 
 `web/` is a static site with no build step. `make web` copies it into `build/web` together with a freshly built ROM; serve that folder with any static server, for example `python3 -m http.server --directory build/web`.
 
-- **Play.** The ROM runs in [binjgb](https://github.com/binji/binjgb), vendored in `web/vendor/binjgb`, as a Game Boy Color, so the game's COLORS setting picks the colours. You can use the keyboard (arrows, X = A, Z = B, Enter = START, Shift = SELECT) or the on-screen buttons. Sound plays through Web Audio once you press a key or tap the page (browsers don't allow it before). The save is kept in the browser's local storage. **Download .sav** saves a copy, and **Load a .sav** restarts the game with one.
-- **Play page** (`play.html`). The game as big as the window, with a full-screen button (or <kbd>F</kbd>).
-  - **Controllers** through the browser's Gamepad API, once the controller is paired with the computer: press any button on it and the page names it. D-pad or left stick move; the right face button is A and the bottom one B, as on a Game Boy; Start and Select (Back/View) are START and SELECT. **Swap A and B** is there for controllers labelled the other way, and is remembered.
-  - **Save file.** **Open save file…** links an existing `.sav` (or a handheld's `.srm`) and restarts the game with it; **New save file…** creates one holding the game in progress. From then on every in-game save is written to that file, and to the browser too. The page remembers the file; after a reload the browser asks for one click to reconnect it. This uses the File System Access API, so it needs Chrome, Edge or another Chromium browser; elsewhere the save stays in the browser and **Download .sav** keeps a copy.
-  - **Download .gb** gives you the exact file the page runs, the same one that goes on a handheld or a flash cart.
-  - Sound needs one click or key press first (browsers don't count a controller).
+- **Play.** The ROM runs in [binjgb](https://github.com/binji/binjgb), vendored in `web/vendor/binjgb`, as a Game Boy Color, so the game's COLORS setting picks the colours. Sound plays through Web Audio once you click or press a key (browsers don't allow it before, and a controller doesn't count).
+  - **Controls:** the on-screen buttons, the keyboard (arrows, X = A, Z = B, Enter = START, Shift = SELECT), or a game controller through the browser's Gamepad API, once it's paired with the computer: press any button on it and the page names it. D-pad or left stick move; the right face button is A and the bottom one B, as on a Game Boy; Start and Select (Back/View) are START and SELECT. **Swap A and B** is there for controllers labelled the other way, and is remembered.
+  - **Full screen** (or <kbd>F</kbd>): just the game screen, as big as it fits. Hidden where the browser can't do it (iPhones).
+  - **Save.** The save is always kept in the browser. In Chrome, Edge and other Chromium browsers, **Open save file…** links an existing `.sav` (or a handheld's `.srm`) and restarts the game with it, and **New save file…** creates one holding the game in progress. From then on every in-game save is written to that file too. The page remembers the file; after a reload the browser asks for one click to reconnect it. Elsewhere, **Load a .sav** restarts the game with one. **Download .sav** saves a copy anywhere.
+  - `play.html`, the old separate Play page, now sends you to the main page.
 - **Fonts from SHARE (QR)** (`f/`). The page each code opens. It reads the code (`web/js/share.js`), keeps the parts in the phone's local storage until the font is whole, then shows it with the same exports as below. It needs the three guide fonts to rebuild the glyphs, which `tools/font2js.py` writes to `web/js/templates.js`.
 - **Your fonts.** Each slot shows its glyphs, a type-test box and a font name. The fonts come from the running game, refreshed whenever it saves, or from a `.sav` you drop in. Each slot exports as:
   - **GB Studio (.zip)**: the same PNG, JSON and how-to as `tools/sav2font.py`.
@@ -274,9 +273,9 @@ Handhelds that run Game Boy games through an emulator are the easiest way to pla
 3. **Saves** are `.srm` files in `Saves/CurrentProfile/saves/<core name>/` ([Onion FAQ](https://onionui.github.io/docs/4.0/faq)), named like the ROM: `type-designer-pocket.srm`. It's the same 8 KB as a `.sav`.
 4. **Quit through the menu** (the Menu button's in-game menu, then exit) before switching off. RetroArch usually writes the `.srm` when the game closes.
 
-**Fonts from the handheld to the computer:** put the SD card in the computer and open the `.srm` on the website (**From a .sav file**, or **Open save file…** on the Play page) or with `sav2font.py`.
+**Fonts from the handheld to the computer:** put the SD card in the computer and open the `.srm` on the website (**From a .sav file**, or **Open save file…** under the game) or with `sav2font.py`.
 
-**Fonts from the computer to the handheld:** on the website, **Download .sav** (or use the file the Play page saves to), rename it to `type-designer-pocket.srm`, and copy it into the saves folder above.
+**Fonts from the computer to the handheld:** on the website, **Download .sav** (or use the file the website saves to), rename it to `type-designer-pocket.srm`, and copy it into the saves folder above.
 
 ## Real hardware
 
@@ -319,7 +318,6 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `tools/get-gbdk.sh` | Downloads the pinned GBDK-2020 toolchain |
 | `tests/` | Headless PyBoy tests, plus a Node check of the website's JavaScript |
 | `web/` | The website: player, font previews, GB Studio and `.otf` export |
-| `web/play.html`, `web/js/play.js` | The Play page: full size, controllers, a save file on the computer |
 | `web/f/`, `web/js/receive.js`, `web/js/share.js` | The page a SHARE code opens, and the decoder |
 | `web/js/fontcard.js`, `web/js/templates.js` | A font's card (glyphs, type test, exports); the guide fonts for the decoder (`tools/font2js.py`) |
 | `web/js/store.js`, `web/js/gamepad.js` | The save in the browser and in a file; game controllers |
