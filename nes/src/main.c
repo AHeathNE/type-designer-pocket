@@ -2,13 +2,15 @@
 //
 //  row 2         TYPE DESIGNER DELUXE
 //  row 3         font name, SAVE CHECK! if a checksum failed
-//  rows 5-27     the glyph strip, every other row: 2 columns of 12 (reference character, then yours)
-//  rows 6-21     the canvas, columns 8-23 (a glyph pixel is 2x2 tiles); guide ticks in column 7
+//  rows 5-27     the glyph strip, every other row: 2 columns of 12 (reference character, then yours), in
+//                columns 1-2 and 5-6 so the two sit in different 16x16 colour areas
+//  rows 6-21     the canvas, columns 8-23 (a glyph pixel is 2x2 tiles, one colour area); guide ticks in column 7
 //  rows 6-8      right: reference character, code, width, actual-size preview
-//  rows 24-27    hints, then a message line
+//  rows 23-25    hints; row 27 a message line
+//  colours: see screen_map below
 //
 //  Player 1: D-pad move · A paint (toggles; hold and move to keep painting) · B erase · SELECT tap guide
-//  on/off · SELECT + a direction: previous/next glyph · START save
+//  on/off · SELECT + a direction: previous/next glyph · SELECT + A: next colour theme · START save
 #include <string.h>
 #include "deluxe.h"
 
@@ -20,6 +22,7 @@
 #define STRIP_REF_TILE 32     // + k: reference characters for codes 128-255
 #define HEADER_REF_TILE 56
 #define RIGHT_X 25
+#define HINT_Y 23
 #define MSG_Y 27
 #define MSG_FRAMES 90
 #define REPEAT_DELAY 14
@@ -58,7 +61,7 @@ static uint8_t index_at(uint8_t pos) { return pos < UNUSED_GLYPH ? pos : pos + 1
 #define STRIP_TOTAL (GLYPH_COUNT - 1)
 
 static void strip_cell(uint8_t k, uint8_t *x, uint8_t *y) {
-    *x = 1 + 3 * (k / 12);
+    *x = 1 + 4 * (k / 12);
     *y = STRIP_Y + 2 * (k % 12);
 }
 
@@ -201,6 +204,26 @@ static void set_pix(uint8_t x, uint8_t y, uint8_t v) {
 
 // ---- screen ----
 
+// The palette of each 16x16 area (PAL_ in deluxe.h: 0 UI, 1 ink, 2 accent, 3 hints): one character per
+// 2x2 tiles, 16 across and 15 down
+static const char *const screen_map[15] = {
+    "0000000000000000",
+    "2222222222222222",   // rows 2-3: title, font name
+    "0101000000000000",   // the strip: reference characters UI, your glyphs ink
+    "0101111111110000",   // rows 6-21: the canvas and its ticks; right, the reference character and code
+    "0101111111111000",   //   ... and the actual-size preview
+    "0101111111110000",
+    "0101111111110000",
+    "0101111111110000",
+    "0101111111110000",
+    "0101111111110000",
+    "0101111111110000",
+    "0101333333333333",   // rows 22-25: hints
+    "0101333333333333",
+    "0101222222222222",   // rows 26-27: messages
+    "0000000000000000",
+};
+
 static void draw_screen(void) {
     uint8_t i;
     fill_bkg_rect(0, 0, 32, 30, TILE_BLANK);
@@ -211,10 +234,10 @@ static void draw_screen(void) {
     set_bkg_tile_xy(CANVAS_X - 1, CANVAS_Y + 2 * 1, TILE_TICK);   // cap line
     set_bkg_tile_xy(CANVAS_X - 1, CANVAS_Y + 2 * 2, TILE_TICK);   // x-height
     set_bkg_tile_xy(CANVAS_X - 1, CANVAS_Y + 2 * 7, TILE_TICK);   // baseline
-    text(CANVAS_X, 23, "A:INK  B:RUB");
-    text(CANVAS_X, 24, "SEL:GUIDE");
-    text(CANVAS_X, 25, "SEL+<>:GLYPH");
-    text(CANVAS_X, 26, "START:SAVE");
+    text(CANVAS_X, HINT_Y, "A:INK B:RUB START:SAVE");
+    text(CANVAS_X, HINT_Y + 1, "SEL:GUIDE SEL+A:COLORS");
+    text(CANVAS_X, HINT_Y + 2, "SEL+<>:GLYPH");
+    screen_colors(screen_map);
 }
 
 void main(void) {
@@ -250,6 +273,12 @@ void main(void) {
         if (keys & J_SELECT) {
             if (moves & (J_LEFT | J_UP)) { step_glyph(-1); select_combo = 1; }
             if (moves & (J_RIGHT | J_DOWN)) { step_glyph(1); select_combo = 1; }
+            if (pressed & J_A) {
+                theme_step();
+                message("COLORS");
+                text(CANVAS_X + 7, MSG_Y, theme_name());
+                select_combo = 1;
+            }
             continue;
         }
         if (pressed & J_START) {

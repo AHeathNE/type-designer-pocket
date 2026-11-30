@@ -10,6 +10,7 @@ Layout, little-endian, starting at the beginning of the 8 KB save RAM (0xA000 on
     7   order        design order: 0 A-Z, 1 control (n o H O first), 2 hamburgefonstiv, 3 frequency
     8   mute         1: sound off
     9   theme        colour theme on a Game Boy Color: 0 grey, 1 green, 2 paper, 3 night
+                     (Type Designer Deluxe on the NES adds 4 blueprint, 5 candy; the Game Boy shows those as grey)
     10  reserved     4 bytes, zero
     14  crc16        CRC-16/CCITT-FALSE of bytes 0-13
 

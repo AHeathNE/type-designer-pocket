@@ -72,6 +72,19 @@ uint8_t slot_has_ink(uint8_t i) {
     return g[0] | g[1] | g[2] | g[3] | g[4] | g[5] | g[6] | g[7];
 }
 
+static void seal_header(void) {
+    header->crc = slot_crc((const uint8_t *)header, sizeof(SaveHeader) - 2);
+}
+
+uint8_t nsave_theme(void) {
+    return header->theme;
+}
+
+void nsave_set_theme(uint8_t t) {
+    header->theme = t;
+    seal_header();
+}
+
 static void seal(FontSlot *s) {
     s->crc = slot_crc((const uint8_t *)s, sizeof(FontSlot) - 2);
 }
@@ -93,7 +106,7 @@ static void format_save(void) {
     header->version = 1;
     header->slot_count = SLOT_COUNT;
     header->active = 0;
-    header->crc = slot_crc((const uint8_t *)header, sizeof(SaveHeader) - 2);
+    seal_header();
 }
 
 void nsave_init(void) {

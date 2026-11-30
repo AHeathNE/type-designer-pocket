@@ -20,7 +20,7 @@ typedef struct {
     uint8_t active;       // slot shown at boot
     uint8_t order;        // design order (order.c): 0 A-Z, 1 control, 2 hamburgefonstiv, 3 frequency
     uint8_t mute;         // 1: sound off
-    uint8_t theme;        // colour theme on a Game Boy Color (gfx.c)
+    uint8_t theme;        // colour theme on a Game Boy Color (gfx.c) and the NES (nes/src/ui.c, which adds 4-5)
     uint8_t reserved[4];
     uint16_t crc;         // CRC-16/CCITT-FALSE of the 14 bytes above
 } SaveHeader;             // 16 bytes

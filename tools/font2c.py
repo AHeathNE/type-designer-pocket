@@ -4,8 +4,8 @@
 Usage: font2c.py [--bank=N|none] OUT.c SYMBOL=FONT.txt [SYMBOL=FONT.txt ...]
 Each font becomes `const uint8_t SYMBOL[224][8]`: one byte per row, bit 7 = leftmost pixel
 (the Game Boy's 1bpp layout), index = code - 32 for codes 32-255. Code 127 isn't used and is left blank.
-The arrays go in ROM bank 3 (FONT_BANK in src/gfx.h, read through template_rows()); --bank=none leaves the
-bank to the linker (the NES build).
+The arrays go in ROM bank 3 (FONT_BANK in src/gfx.h, read through template_rows()); --bank=N picks another bank (the NES
+build uses 0, see nes/Makefile), --bank=none leaves the bank to the linker.
 """
 import sys
 from pathlib import Path
@@ -78,7 +78,7 @@ def c_array(symbol, src):
 def main():
     args = sys.argv[1:]
     bank = "3"
-    if args and args[0].startswith("--bank="):   # --bank=none for the NES build (no banking pragma)
+    if args and args[0].startswith("--bank="):   # --bank=N picks another bank (the NES build uses 0)
         bank = args.pop(0).split("=", 1)[1]
     if len(args) < 2 or any("=" not in a for a in args[1:]):
         raise SystemExit(__doc__)

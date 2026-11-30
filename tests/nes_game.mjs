@@ -44,6 +44,17 @@ export class Cart {
     return this.nes.ppu.vramMem[0x2000 + y * 32 + x];
   }
 
+  /** The background palette (0-3) of the 16x16 area at x, y (in 16x16 areas: 16 across, 15 down). */
+  attr(x, y) {
+    const b = this.nes.ppu.vramMem[0x23c0 + (y >> 1) * 8 + (x >> 1)];
+    return (b >> (((y & 1) * 2 + (x & 1)) * 2)) & 3;
+  }
+
+  /** Palette RAM ($3F00-$3F1F): 16 background colours, then 16 sprite colours, as NES colour numbers. */
+  palettes() {
+    return Array.from(this.nes.ppu.vramMem.slice(0x3f00, 0x3f20), (c) => c & 0x3f);
+  }
+
   /** A row of the screen: UI tiles as their characters, anything else as "·". */
   text(y) {
     let s = "";

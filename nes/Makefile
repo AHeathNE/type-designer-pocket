@@ -7,13 +7,14 @@ ROM   := $(OUT)/type-designer-deluxe.nes
 SRC   := $(wildcard src/*.c) $(OUT)/fonts.c
 HDR   := $(wildcard src/*.h) ../src/save.h
 FONTS := ../fonts/pocket-sans.txt ../fonts/pocket-serif.txt ../fonts/classic-8x8.txt
-NESFLAGS := -mmos6502:nes -Wm-yoA -Wl-j
+FONT_BANK := 0   # the switchable bank at $8000; ui_init() maps it in for good (see src/ui.c)
+NESFLAGS := -mmos6502:nes -Wm-yoA -Wl-j -DFONT_BANK=$(FONT_BANK)
 
 all: $(ROM) $(OUT)/spike.nes
 
 $(OUT)/fonts.c: $(FONTS) ../tools/font2c.py
 	@mkdir -p $(OUT)
-	python3 ../tools/font2c.py --bank=none $@ pocket_sans=../fonts/pocket-sans.txt pocket_serif=../fonts/pocket-serif.txt classic_8x8=../fonts/classic-8x8.txt
+	python3 ../tools/font2c.py --bank=$(FONT_BANK) $@ pocket_sans=../fonts/pocket-sans.txt pocket_serif=../fonts/pocket-serif.txt classic_8x8=../fonts/classic-8x8.txt
 
 $(OUT)/type-designer-deluxe-raw.nes: $(SRC) $(HDR) $(GBDK)/.version
 	@mkdir -p $(OUT)
