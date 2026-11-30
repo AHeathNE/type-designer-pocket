@@ -238,6 +238,7 @@ This creates `.venv`, installs [PyBoy](https://github.com/Baekalfen/PyBoy), and 
 - check every LEARN page shows all of its text within the screen
 - check the cartridge header, the title screen settings, the sound registers and the colour themes
 - play Type Designer Deluxe (the NES version) headless in jsnes and read its save with `tools/tdpsave.py`
+- run the SNES spike headless in LakeSnes (`tests/lakesnes.py`): tiles, colours, the 32 KB save, pads and the mouse
 
 PyBoy runs the ROM as a Game Boy Color, as its header asks. To run every test on the original Game Boy instead:
 
@@ -328,6 +329,8 @@ The project is pinned to **GBDK-2020 4.5.0**. 4.6.0 (SDCC 4.6.2) miscompiled cod
 | `web/vendor/` | binjgb (Game Boy emulator, MIT), jsnes (NES emulator, Apache 2.0) and opentype.js (MIT), with their licences |
 | `nes/` | Type Designer Deluxe, the NES version: the first editor slice, and the spike before it. See `nes/README.md` |
 | `tools/nes_header.py` | Marks a GBDK NES ROM as mapper 2 with battery-backed save RAM |
+| `snes/` | Super Type Designer, the SNES version: the plan and the S0 spike, and LakeSnes (SNES emulator, MIT) for the tests. See `snes/README.md` |
+| `tools/get-pvsneslib.sh` | Downloads the pinned PVSnesLib toolchain (SNES) |
 | `packaging/` | Box die-lines in four sizes (Pocket, Japanese small and large, Western), printable test boxes. See `packaging/README.md` |
 | `.github/workflows/website.yml` | Test, build and publish the website to GitHub Pages |
 

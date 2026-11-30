@@ -1,6 +1,7 @@
 # Type Designer Pocket
 # make        build the ROM into build/
 # make test   build, then run the headless PyBoy tests
+# make snes   the SNES version (snes/), so far the S0 spike
 # make web    the website, with the ROM, in build/web (serve that folder)
 # make clean
 
@@ -63,4 +64,13 @@ clean:
 nes:
 	$(MAKE) -C nes
 
-.PHONY: all test web boxes clean nes
+# Super Type Designer, the SNES version (snes/Makefile): the S0 spike and the test emulator so far
+snes:
+	$(MAKE) -C snes
+
+# vendor/pvsneslib/.version records the installed SNES toolchain, like vendor/gbdk/.version
+vendor/pvsneslib/.version: tools/get-pvsneslib.sh
+	tools/get-pvsneslib.sh
+	@touch $@
+
+.PHONY: all test web boxes clean nes snes

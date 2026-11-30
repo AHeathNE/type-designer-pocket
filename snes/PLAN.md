@@ -1,7 +1,7 @@
 # Super Type Designer (SNES): the plan
 
 The SNES version of Type Designer Pocket, after the NES version (Type Designer Deluxe, `nes/`). Working title
-**Super Type Designer**. Planned 2026-11-30; nothing is built yet.
+**Super Type Designer**. Planned 2026-11-30. **S0 done** (2026-11-30): the spike and the test emulator, see [README.md](README.md).
 
 ## Why the SNES
 
