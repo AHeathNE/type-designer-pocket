@@ -158,7 +158,7 @@ class Game:
 
     def map_menu(self, item):
         """From the character map, START's menu: 0 TYPE TEST, 1 CHALLENGE, 2 NEXT GLYPH, 3 ORDER, 4 RENAME,
-        5 LEARN, 6 SHARE (QR), 7 FONTS."""
+        5 LEARN, 6 SHARE (QR), 7 FONTS, 8 CLEAR FONT."""
         self.press("start")
         for _ in range(item):
             self.press("down")

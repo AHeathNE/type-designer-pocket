@@ -49,7 +49,7 @@ Both are kept in the save.
   - **COPY IT** fills the font with the template, ready to remix.
 - The preview below shows the 95 ASCII characters. **COPY IT** copies all 223, symbols and accents too. If the slot already has drawings, the game asks before erasing them.
 
-**Character map.** The character set in a 16-wide grid, in the same order as a GB Studio font sheet, one page at a time. Characters you haven't drawn show the guide in light grey.
+**Character map.** The character set in a 16-wide grid, one page at a time, in the design order chosen under ORDER. A-Z is the same order as a GB Studio font sheet (its pages are the code ranges); any other order lists its characters in that order across three pages, and the title shows **ORDER: name**. Characters you haven't drawn show the guide in light grey.
 
 | Page | Codes | Characters |
 | --- | --- | --- |
@@ -72,11 +72,12 @@ Row 2 shows **NEXT:**, the next character you haven't drawn in the design order.
 | TYPE TEST | See text set in your font |
 | CHALLENGE | Draw against the clock (below) |
 | NEXT GLYPH | Jump to the next undrawn character in the design order |
-| ORDER | A cycles the design order. It's kept in the save and used by NEXT, the editor's SELECT + ←/→ and the challenge |
+| ORDER | A cycles the design order. It's kept in the save and used by the map's grid, NEXT, the editor's SELECT + ←/→ and the challenge |
 | RENAME | Name the font (up to 12 characters) on the keyboard: A adds, B deletes, SELECT adds a space, START saves. The name shows on the fonts screen and is the default name when you export |
 | LEARN | The LEARN pages, coming back here |
 | SHARE (QR) | The font as QR codes for a phone's camera (see **SHARE** below). A or Right: next code, Left: previous, B: back |
 | FONTS | Back to the fonts screen |
+| CLEAR FONT | Erase every glyph and width in the font at once. It asks first (A erases, B keeps), and keeps the name and guide font |
 
 | Order | Draws first | Why |
 | --- | --- | --- |
