@@ -279,6 +279,8 @@ Handhelds that run Game Boy games through an emulator are the easiest way to pla
 3. **Saves** are `.srm` files in `Saves/CurrentProfile/saves/<core name>/` ([Onion FAQ](https://onionui.github.io/docs/4.0/faq)), named like the ROM: `type-designer-pocket.srm`. It's the same 8 KB as a `.sav`.
 4. **Quit through the menu** (the Menu button's in-game menu, then exit) before switching off. RetroArch usually writes the `.srm` when the game closes.
 
+5. **After replacing the ROM with a new build,** delete the game's old save state in `Saves/CurrentProfile/states/<core name>/` (or turn off RetroArch's Auto Load State). Onion resumes the last state when you launch, and an old build's state can give a white screen on a new ROM. Your fonts are in the `.srm`, which stays.
+
 **Fonts from the handheld to the computer:** put the SD card in the computer and open the `.srm` on the website (**From a .sav file**, or **Open save file…** under the game) or with `sav2font.py`.
 
 **Fonts from the computer to the handheld:** on the website, **Download .sav** (or use the file the website saves to), rename it to `type-designer-pocket.srm`, and copy it into the saves folder above.
